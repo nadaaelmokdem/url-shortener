@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snip — URL Shortener</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/config.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">✂ Snip</div>
+    <div id="user-area">
+      <span id="user-email" class="muted"></span>
+      <button id="login-btn" class="btn">Sign in</button>
+      <button id="logout-btn" class="btn ghost" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="welcome" class="card">
+      <h1>Short links with real analytics</h1>
+      <p class="muted">Sign in to create short links and see who clicks them: clicks over time, countries, referrers and devices.</p>
+      <button class="btn" onclick="login()">Sign in or create an account</button>
+    </section>
+
+    <section id="app" hidden>
+      <form id="create-form" class="card">
+        <h2>Create a short link</h2>
+        <div class="row">
+          <input id="url" type="url" placeholder="https://example.com/a/very/long/link" required maxlength="2048">
+          <button class="btn" type="submit">Shorten</button>
+        </div>
+        <details>
+          <summary>Options</summary>
+          <div class="row">
+            <label>Custom alias <input id="alias" pattern="[A-Za-z0-9_-]{3,32}" placeholder="spring-sale"></label>
+            <label>Title <input id="title" maxlength="120" placeholder="Campaign name"></label>
+            <label>Expires <input id="expires" type="date"></label>
+          </div>
+        </details>
+        <p id="create-msg" class="msg" role="status"></p>
+      </form>
+
+      <section class="card">
+        <div class="row between"><h2>Your links</h2><button class="btn ghost" id="refresh">Refresh</button></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Short link</th><th>Destination</th><th class="num">Clicks</th><th>Created</th><th></th></tr></thead>
+            <tbody id="links"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="muted" hidden>No links yet. Create your first one above.</p>
+      </section>
+
+      <section id="stats" class="card" hidden>
+        <div class="row between">
+          <h2>Analytics: <span id="stats-code"></span></h2>
+          <select id="stats-days">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="kpi-v" id="k-total">–</div><div class="kpi-l">Clicks (all time)</div></div>
+          <div class="kpi"><div class="kpi-v" id="k-window">–</div><div class="kpi-l">Clicks in range</div></div>
+          <div class="kpi"><div class="kpi-v" id="k-unique">–</div><div class="kpi-l">Unique visitors</div></div>
+          <div class="kpi"><div class="kpi-v" id="k-bots">–</div><div class="kpi-l">Bot clicks</div></div>
+        </div>
+        <div class="chart-wide"><canvas id="c-time"></canvas></div>
+        <div class="grid">
+          <div><h3>Countries</h3><canvas id="c-country"></canvas></div>
+          <div><h3>Referrers</h3><canvas id="c-ref"></canvas></div>
+          <div><h3>Devices</h3><canvas id="c-device"></canvas></div>
+          <div><h3>Browsers</h3><canvas id="c-browser"></canvas></div>
+        </div>
+      </section>
+    </section>
+  </main>
+  <footer class="muted">Serverless on AWS · Lambda · API Gateway · DynamoDB · SQS · CloudFront · Cognito</footer>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Load test graph</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>body{font-family:system-ui;max-width:1000px;margin:2rem auto;padding:0 1rem}canvas{margin:1rem 0}</style></head>
+<body>
+<h1>Load test evidence</h1>
+<p>Pick <code>loadtest/metrics.csv</code> (made by <code>scripts/export-metrics.sh</code>), then screenshot the charts for the report.</p>
+<input type="file" id="f" accept=".csv">
+<canvas id="a" height="120"></canvas><canvas id="b" height="120"></canvas>
+<script>
+document.getElementById('f').onchange = async (e) => {
+  const [head, ...lines] = (await e.target.files[0].text()).trim().split('\n');
+  const cols = head.split(','); const rows = lines.map(l => l.split(','));
+  const col = (n) => rows.map(r => Number(r[cols.indexOf(n)]));
+  const labels = rows.map(r => new Date(r[0]).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  new Chart(document.getElementById('a'), { type: 'line', data: { labels, datasets: [
+    { label: 'Requests / min', data: col('requests'), yAxisID: 'y', borderColor: '#4f46e5' },
+    { label: 'Lambda concurrent executions (redirect)', data: col('concurrency'), yAxisID: 'y1', borderColor: '#10b981' },
+  ] }, options: { plugins: { title: { display: true, text: 'Throughput vs. Lambda auto-scaling' } },
+    scales: { y: { title: { display: true, text: 'req/min' } }, y1: { position: 'right', title: { display: true, text: 'concurrency' }, grid: { drawOnChartArea: false } } } } });
+  new Chart(document.getElementById('b'), { type: 'line', data: { labels, datasets: [
+    { label: 'p95 latency (ms)', data: col('p95'), yAxisID: 'y', borderColor: '#f59e0b' },
+    { label: '5xx / min', data: col('errors5xx'), yAxisID: 'y1', borderColor: '#ef4444' },
+    { label: 'Rate limited / min', data: col('ratelimited'), yAxisID: 'y1', borderColor: '#8b5cf6' },
+  ] }, options: { plugins: { title: { display: true, text: 'Latency, errors and rate limiting' } },
+    scales: { y: { title: { display: true, text: 'ms' } }, y1: { position: 'right', grid: { drawOnChartArea: false } } } } });
+};
+</script></body></html>

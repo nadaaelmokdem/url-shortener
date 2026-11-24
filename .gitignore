@@ -1,0 +1,12 @@
+node_modules/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+infra/.build/
+infra/terraform.tfvars
+infra/backend.hcl
+bootstrap/terraform.tfvars
+loadtest/results/
+.env
+.DS_Store
