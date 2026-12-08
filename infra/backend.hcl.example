@@ -1,6 +1,6 @@
 # Copy to backend.hcl after running bootstrap/ (values are printed as bootstrap outputs).
-bucket       = "url-shortener-tfstate-123456789012"
+bucket       = "url-shortener-tfstate-<account-id>"
 key          = "url-shortener/prod.tfstate"
-region       = "us-east-1"
+region       = "eu-north-1"
 encrypt      = true
 use_lockfile = true

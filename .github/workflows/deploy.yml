@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
   TF_IN_AUTOMATION: "true"
   TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
 

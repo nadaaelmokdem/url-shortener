@@ -30,7 +30,7 @@
   <text class="zt" x="214" y="92" fill="#1570ef">EDGE (global)</text>
 
   <rect class="zone" x="464" y="72" width="800" height="530" stroke="#12b76a"/>
-  <text class="zt" x="478" y="92" fill="#039855">AWS REGION (us-east-1) — managed, serverless services</text>
+  <text class="zt" x="478" y="92" fill="#039855">AWS REGION (eu-north-1, Stockholm) — managed, serverless services</text>
 
   <rect class="zone" x="16" y="620" width="1248" height="186" stroke="#f79009"/>
   <text class="zt" x="30" y="640" fill="#dc6803">OPERATIONS: monitoring, alerting and automation</text>

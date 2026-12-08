@@ -97,7 +97,7 @@ In the GitHub repo, open **Settings → Secrets and variables → Actions → Va
 | `AWS_DEPLOY_ROLE_ARN` | `deploy_role_arn` from bootstrap |
 | `TF_STATE_BUCKET` | `state_bucket` from bootstrap |
 | `ALERT_EMAIL` | email for alarms |
-| `AWS_REGION` | e.g. `us-east-1` (optional) |
+| `AWS_REGION` | `eu-north-1` (the default; optional) |
 
 Create an environment named `production` (Settings → Environments). You can add required reviewers there for a manual approval gate.
 

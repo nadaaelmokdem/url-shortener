@@ -211,6 +211,7 @@ locals {
     {
       type = "metric", x = 16, y = 14, width = 8, height = 6,
       properties = {
+        # CloudFront metrics are always published in us-east-1 (read-only, works from any stack region)
         title = "CloudFront (global)", region = "us-east-1", period = 60, view = "timeSeries",
         metrics = [
           ["AWS/CloudFront", "Requests", "DistributionId", aws_cloudfront_distribution.cdn.id, "Region", "Global", { stat = "Sum", label = "Requests" }],

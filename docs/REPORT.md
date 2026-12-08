@@ -90,12 +90,12 @@ Serverless fits the problem's spiky, read-heavy, short-request workload. A redir
 
 ## 3.2 Deployment model: public cloud
 
-The system is deployed on the **public cloud** (AWS, region `us-east-1`, with CloudFront's global edge network). Justification:
+The system is deployed on the **public cloud** (AWS, region `eu-north-1` Stockholm, with CloudFront's global edge network). Justification:
 
 * A link shortener must be reachable by **anyone on the internet**, so a private cloud adds cost and nothing else.
 * The data is low-sensitivity. Destination URLs are public by nature, and we store no raw IPs or personal data beyond the user's email in Cognito. There is therefore no regulatory reason for private or community cloud.
 * Public cloud gives us pay-as-you-go pricing, managed services and global edge locations that a student team could not build itself.
-* `us-east-1` was chosen because it has the lowest prices, CloudFront-scoped WAF must be created there anyway, and every service we use is available.
+* `eu-north-1` (Stockholm) was chosen because the course's AWS Organization only permits this region (a service control policy denies the others; see section 9). It also suits the project: it is an EU region, so data stays under GDPR jurisdiction, it runs on almost entirely renewable energy, it has some of the lowest prices in Europe, and every service we use is available there. CloudFront still serves users worldwide from its edge locations.
 
 A **hybrid** model was considered unnecessary: there is no on-premises system to integrate with. Multi-cloud would multiply the operational effort without a clear benefit at this scale.
 
@@ -242,7 +242,7 @@ Structured JSON logs (Lambda) and API Gateway access logs (request ID, route, st
 
 # 8. Monthly cost estimate
 
-Assumed workload: **1,000,000 redirects/month** (~0.4 req/s average, spikes to hundreds per second), 20,000 links created, 50,000 dashboard API calls, 500 monthly active users, 90-day click retention. Region us-east-1, on-demand list prices. *Confirm the figures in the AWS Pricing Calculator and attach the exported estimate link and screenshot as required.*
+Assumed workload: **1,000,000 redirects/month** (~0.4 req/s average, spikes to hundreds per second), 20,000 links created, 50,000 dashboard API calls, 500 monthly active users, 90-day click retention. Unit prices shown are AWS list prices (Stockholm prices are within a few percent of these). *Confirm the figures in the AWS Pricing Calculator and attach the exported estimate link and screenshot as required.*
 
 | Service | Usage assumption | Monthly (list price) |
 |------------------------|---------------------------------------------------------|-------------------|
@@ -280,6 +280,7 @@ Assumed workload: **1,000,000 redirects/month** (~0.4 req/s average, spikes to h
 * **The forgotten public endpoint.** The `execute-api` URL let anyone bypass CloudFront and WAF. The secret origin header closes it, and the pipeline's smoke test verifies the 403.
 * **Race-free rate limiting.** A read-then-write counter races across concurrent Lambdas. DynamoDB's atomic `ADD` solves this, and TTL cleans up old windows. We accepted the fixed window's up-to-2× burst at window edges in exchange for simplicity.
 * **Load-testing our own limiter.** A single k6 machine is one IP, so the per-IP limit blocked the scale test. We made the limit a Terraform variable and split the test into *scale* and *abuse* modes.
+* **Organization guardrails.** Our first deployment to `us-east-1` failed with "explicit deny in a service control policy" even though our IAM user had AdministratorAccess. The course's AWS Organization restricts accounts to one region, and SCPs override IAM permissions. We made the region a Terraform variable, moved the stack to `eu-north-1`, and made the us-east-1 provider (only needed for the optional WAF) make no API calls by default. *Lesson: IAM permissions are only the upper bound inside the limits the organization sets.*
 * **Alarms that never notified.** CloudWatch cannot publish to an SNS topic encrypted with the AWS-managed key. We switched the topic to our customer-managed key and added a key-policy statement for CloudWatch.
 * **Terraform dependency cycles and CI secrets.** Cognito and Lambda need the CloudFront domain, while CloudFront needs the API. We pointed CloudFront at the API resource, not its integrations, and generated `config.js` from Terraform. GitHub OIDC replaced long-lived AWS keys.
 
