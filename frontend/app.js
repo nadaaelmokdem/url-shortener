@@ -632,7 +632,7 @@ function linkRow(l, i, highlight) {
   tr.append(
     el('td', {}, el('a', { href: l.shortUrl, target: '_blank', rel: 'noopener', textContent: `/r/${l.code}` })),
     el('td', { className: 'dest', title: l.url, textContent: l.title ? `${l.title}: ${l.url}` : l.url }),
-    el('td', { className: 'num clicks', textContent: l.clicks.toLocaleString() }),
+    el('td', { className: 'num clicks' }, el('span', { className: 'count', textContent: l.clicks.toLocaleString() })),
     el('td', { textContent: new Date(l.createdAt).toLocaleDateString() }),
     actions,
   );
@@ -666,11 +666,27 @@ function openQr(url, code) {
   const size = (n + quiet * 2) * scale;
   canvas.width = size; canvas.height = size;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = css('--qr-paper');
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = css('--qr-ink');
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+  const paper = css('--qr-paper'), ink = css('--qr-ink');
+  // Draws every module on a diagonal up to `diag` (row + col), so the code sweeps in from the top-left.
+  const drawUpTo = (diag) => {
+    ctx.fillStyle = paper; ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = ink;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n && r + c <= diag; c++) if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+    }
+  };
+  const last = 2 * n - 2;
+  cancelAnimationFrame(qrSweep);
+  if (REDUCED) drawUpTo(last);
+  else {
+    drawUpTo(-1);
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / 400);
+      drawUpTo(Math.round(easeOut(t) * last));
+      if (t < 1) qrSweep = requestAnimationFrame(step);
+    };
+    qrSweep = requestAnimationFrame(step);
   }
   $('qr-url').textContent = url.replace(/^https?:\/\//, '');
   $('qr-download').onclick = () => canvas.toBlob((blob) => {
@@ -679,6 +695,89 @@ function openQr(url, code) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }, 'image/png');
   dlg.showModal();
+  if (!REDUCED) {
+    dlg.animate([{ opacity: 0, transform: 'translateY(8px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: EASE_OUT });
+    try { dlg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE_OUT, pseudoElement: '::backdrop' }); } catch { /* older browsers */ }
+  }
+}
+
+let qrSweep = 0;
+let qrClosing = false;
+function closeQr() {
+  const dlg = $('qr-dialog');
+  if (REDUCED || qrClosing) return dlg.close();
+  qrClosing = true;
+  dlg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: EASE_OUT }).onfinish = () => { qrClosing = false; dlg.close(); };
+  try { dlg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: EASE_OUT, pseudoElement: '::backdrop' }); } catch { /* older browsers */ }
+}
+{
+  const dlg = $('qr-dialog');
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); closeQr(); }); // Esc
+  dlg.querySelector('button[value="close"]').addEventListener('click', (e) => { e.preventDefault(); closeQr(); });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) closeQr(); }); // backdrop click
+}
+
+/* ---------- Motion helpers for live updates (one curve: cubic-bezier(.16, 1, .3, 1)) ---------- */
+const EASE_OUT = 'cubic-bezier(.16, 1, .3, 1)';
+/** The same curve as a function of t, for canvas drawing. */
+function easeOut(t) {
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const m = (lo + hi) / 2;
+    const x = 3 * (1 - m) ** 2 * m * 0.16 + 3 * (1 - m) * m * m * 0.3 + m ** 3;
+    if (x < t) lo = m; else hi = m;
+  }
+  const m = (lo + hi) / 2;
+  return 3 * (1 - m) ** 2 * m + 3 * (1 - m) * m * m + m ** 3;
+}
+
+const glyph = (c, cls) => el('span', { className: cls, textContent: c });
+/** Odometer: sets el's text, rolling up only the characters that changed (rightmost first). */
+function rollText(el, next) {
+  let cells = [...el.querySelectorAll(':scope > .ch')];
+  const prev = cells.length ? el.dataset.v : el.textContent;
+  el.dataset.v = next;
+  const build = (text) => {
+    el.replaceChildren(...[...text].map((c) => { const ch = glyph('', 'ch'); ch.append(glyph(c, 'cur')); return ch; }));
+    return [...el.children];
+  };
+  if (REDUCED || prev.length !== next.length) { build(next); return; }
+  if (!cells.length) cells = build(prev); // first update: split the plain text into cells
+  let rank = 0;
+  for (let i = next.length - 1; i >= 0; i--) {
+    if (prev[i] === next[i]) continue;
+    const cell = cells[i];
+    cell.querySelectorAll('.old').forEach((o) => o.remove());
+    const out = cell.querySelector('.cur');
+    out.className = 'old';
+    const inn = glyph(next[i], 'cur');
+    cell.append(inn);
+    const delay = rank++ * 30;
+    inn.animate([{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }], { duration: 320, delay, easing: EASE_OUT, fill: 'backwards' });
+    out.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-100%)', opacity: 0 }], { duration: 320, delay, easing: EASE_OUT, fill: 'forwards' }).onfinish = () => out.remove();
+  }
+}
+
+/** The arrival of new clicks on one row: a "+N" that rises and fades, a fading wash, one ring on the Live dot. */
+function announceClicks(tr, added) {
+  if (REDUCED) return;
+  for (const td of tr.cells) {
+    const wash = el('span', { className: 'row-wash' });
+    td.append(wash);
+    wash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1200, easing: EASE_OUT }).onfinish = () => wash.remove();
+  }
+  const cell = tr.querySelector('.clicks');
+  if (added > 0 && cell) {
+    const plus = el('span', { className: 'plus', textContent: `+${added}`, ariaHidden: 'true' });
+    cell.append(plus);
+    plus.animate([
+      { opacity: 0, transform: 'translateY(4px)' },
+      { opacity: 1, transform: 'translateY(0)', offset: 0.2 },
+      { opacity: 0, transform: 'translateY(-8px)' },
+    ], { duration: 900, easing: EASE_OUT }).onfinish = () => plus.remove();
+  }
+  document.querySelector('#live-status .live-ring')
+    ?.animate([{ transform: 'scale(1)', opacity: 0.5 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 900, easing: EASE_OUT });
 }
 
 /* ---------- Live click counter (API Gateway WebSocket) ---------- */
@@ -724,15 +823,16 @@ const live = (() => {
 
 /** A live update for one link: { code, clicks, added, lastClickAt }. */
 function applyClicks({ code, clicks, added }) {
-  const cell = document.querySelector(`#links tr[data-code="${CSS.escape(code)}"] .clicks`);
-  if (cell) {
-    cell.textContent = Number(clicks).toLocaleString();
-    replay(cell.closest('tr'), 'bumped');
+  const tr = document.querySelector(`#links tr[data-code="${CSS.escape(code)}"]`);
+  if (tr) {
+    rollText(tr.querySelector('.clicks .count'), Number(clicks).toLocaleString());
+    announceClicks(tr, added);
   }
   if (currentCode === code && !$('stats').hidden) {
-    $('k-total').textContent = Number(clicks).toLocaleString();
+    rollText($('k-total'), Number(clicks).toLocaleString());
     const w = $('k-window');
-    w.textContent = (Number(w.textContent.replace(/\D/g, '')) + added).toLocaleString();
+    const suffix = w.textContent.trim().endsWith('+') ? '+' : '';
+    rollText(w, (Number(w.textContent.replace(/\D/g, '')) + added).toLocaleString() + suffix);
     const chart = charts['c-time'];
     if (chart) {
       const data = chart.data.datasets[0].data;

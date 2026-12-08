@@ -15,7 +15,7 @@
   --danger: #d92d20;
   --ok: #0a8a4a;
   --warn: #f59e0b;
-  --on-accent: #ffffff;
+  --on-accent: #f7f9ff;
   --danger-soft: rgba(217, 45, 32, .06);
   --ok-soft: rgba(10, 138, 74, .08);
   --shadow: rgba(0, 0, 0, .35);
@@ -28,6 +28,7 @@
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --ease: cubic-bezier(.2, .7, .2, 1);
   --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -345,12 +346,22 @@ h3 { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
 .empty-mark { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); color: var(--accent); font-size: 20px; animation: float 3s ease-in-out infinite; }
 .empty p { margin: 0; }
 
-/* ---------- Live status + QR dialog (functional styles; motion comes from the cast thesis) ---------- */
+/* ---------- Live status, live counts + QR dialog (cast thesis: one curve, --ease-out) ---------- */
 .block-head h2 { margin-right: auto; }
 .live-status { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.live-dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .live-status[data-state="on"] .live-dot { background: var(--ok); }
-.live-status[data-state="connecting"] .live-dot { background: var(--warn); }
+.live-status[data-state="connecting"] .live-dot { background: var(--warn); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+.live-ring { position: absolute; inset: 0; border-radius: 50%; background: var(--ok); opacity: 0; pointer-events: none; }
+/* odometer: each character is a clipped cell; only changed cells roll */
+.ch { position: relative; display: inline-block; overflow: hidden; vertical-align: top; }
+.ch .cur { display: block; }
+.ch .old { position: absolute; left: 0; top: 0; }
+.links td.clicks { position: relative; }
+.plus { position: absolute; right: 12px; top: 2px; font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--accent); opacity: 0; pointer-events: none; }
+.links tbody td { position: relative; }
+.row-wash { position: absolute; inset: 0; background: var(--accent-soft); opacity: 0; pointer-events: none; }
 .result-actions { display: flex; gap: 8px; }
 
 .qr-dialog { border: 0; padding: 0; border-radius: 20px; background: var(--bg); color: var(--text); max-width: min(400px, calc(100vw - 32px)); }
