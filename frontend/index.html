@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MicroURL — short links, real analytics</title>
+  <title>MicroURL: short links, real analytics</title>
   <meta name="description" content="MicroURL turns long links into short ones and shows who clicks them.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111'/%3E%3Ccircle cx='23' cy='22' r='3.5' fill='%232f6bff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+  <script>document.documentElement.classList.add('js')</script>
   <link rel="stylesheet" href="/style.css">
   <script src="/config.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
@@ -28,21 +29,24 @@
   <main>
     <!-- ============ Signed out: landing ============ -->
     <section id="welcome" class="view hero">
-      <p class="eyebrow anim" style="--d:0">URL shortener · click analytics</p>
+      <div class="hero-grid">
+      <div class="hero-copy">
       <h1 class="hero-title" aria-label="Make long links short.">
         <span class="w" style="--i:0">Make</span> <span class="w" style="--i:1">long</span> <span class="w" style="--i:2">links</span><br>
         <span class="w" style="--i:3">short</span><span class="dot pop">.</span>
       </h1>
-      <p class="lead anim" style="--d:5">Shorten any link, share it anywhere, and see exactly who clicks it: when, from where, and on what device.</p>
+      <p class="lead anim" style="--d:5">Shorten any link and see who clicks it, when and where.</p>
       <div class="hero-actions anim" style="--d:6">
-        <button class="btn" data-auth="signup">Get started — it's free <span class="arrow" aria-hidden="true">→</span></button>
+        <button class="btn nowrap" data-auth="signup">Get started, it’s free</button>
         <button class="btn ghost" data-auth="signin">Sign in</button>
+      </div>
       </div>
 
       <div class="demo anim" style="--d:7" aria-hidden="true">
         <div class="demo-long">https://shop.example.com/collections/spring-2026?utm_source=linkedin&amp;utm_medium=post</div>
         <div class="demo-arrow">↓</div>
-        <div class="demo-short">micro.url/<span class="typed" id="typed"></span><span class="caret"></span></div>
+        <div class="demo-short"><span class="demo-host" id="demo-host"></span>/r/<span class="typed" id="typed"></span><span class="caret"></span></div>
+      </div>
       </div>
 
       <ul class="features">
@@ -55,7 +59,7 @@
     <!-- ============ Auth: sign in / sign up / verify / reset ============ -->
     <section id="auth" class="view auth" hidden>
       <div class="auth-side">
-        <button class="link-btn back" id="auth-back">← Back</button>
+        <button class="link-btn back" id="auth-back">Back</button>
         <h1 class="auth-title" id="auth-title">Welcome <span class="nowrap">back<span class="dot">.</span></span></h1>
         <p class="lead" id="auth-sub">Sign in to manage your links and see their analytics.</p>
       </div>
@@ -116,8 +120,8 @@
           <div class="code" data-code="verify"></div>
           <p class="form-error" role="alert"></p>
           <button class="btn wide" type="submit"><span class="label">Verify &amp; continue</span></button>
-          <p class="switch muted small">Didn't get it? <button type="button" class="link-btn small" id="resend">Resend code</button>
-            · <button type="button" class="link-btn small" data-mode-go="signup">Change email</button></p>
+          <p class="switch muted small">Didn’t get it? <button type="button" class="link-btn small" id="resend">Resend code</button>
+            or <button type="button" class="link-btn small" data-mode-go="signup">change your email</button></p>
         </form>
 
         <!-- Forgot password -->
@@ -125,7 +129,7 @@
           <div class="field"><input id="fp-email" type="email" placeholder=" " autocomplete="email" required><label for="fp-email">Email</label></div>
           <p class="form-error" role="alert"></p>
           <button class="btn wide" type="submit"><span class="label">Send reset code</span></button>
-          <p class="switch muted small"><button type="button" class="link-btn small" data-mode-go="signin">← Back to sign in</button></p>
+          <p class="switch muted small"><button type="button" class="link-btn small" data-mode-go="signin">Back to sign in</button></p>
         </form>
 
         <!-- Reset password -->
@@ -148,13 +152,13 @@
     <!-- ============ Signed in: dashboard ============ -->
     <section id="app" class="view" hidden>
       <form id="create-form" class="create" novalidate>
-        <p class="eyebrow anim" style="--d:0" id="greeting">Dashboard</p>
+        <p class="greeting anim" style="--d:0" id="greeting">Dashboard</p>
         <h1 class="h-app anim" style="--d:1">Make long links short<span class="dot">.</span></h1>
         <div class="url-row anim" style="--d:2">
           <div class="url-field">
             <input id="url" type="url" placeholder="Paste a long link…" required maxlength="2048" autocomplete="off" aria-label="Long URL">
           </div>
-          <button class="btn" type="submit"><span class="label">Shorten <span class="arrow" aria-hidden="true">→</span></span></button>
+          <button class="btn" type="submit"><span class="label">Shorten</span></button>
         </div>
         <details class="anim" style="--d:3">
           <summary>More options</summary>
@@ -200,17 +204,17 @@
           </select>
         </div>
         <div class="kpis">
-          <div class="reveal" style="--d:0"><div class="kpi-v" id="k-total">–</div><div class="kpi-l">Total clicks</div></div>
-          <div class="reveal" style="--d:1"><div class="kpi-v" id="k-window">–</div><div class="kpi-l">In range</div></div>
-          <div class="reveal" style="--d:2"><div class="kpi-v" id="k-unique">–</div><div class="kpi-l">Unique visitors</div></div>
-          <div class="reveal" style="--d:3"><div class="kpi-v" id="k-bots">–</div><div class="kpi-l">Bots</div></div>
+          <div class="reveal" style="--d:0"><div class="kpi-v" id="k-total">0</div><div class="kpi-l">Total clicks</div></div>
+          <div class="reveal" style="--d:1"><div class="kpi-v" id="k-window">0</div><div class="kpi-l">In range</div></div>
+          <div class="reveal" style="--d:2"><div class="kpi-v" id="k-unique">0</div><div class="kpi-l">Unique visitors</div></div>
+          <div class="reveal" style="--d:3"><div class="kpi-v" id="k-bots">0</div><div class="kpi-l">Bots</div></div>
         </div>
-        <div class="chart-wide reveal"><canvas id="c-time" aria-label="Clicks per day"></canvas></div>
+        <div class="chart-wide reveal"><canvas id="c-time" role="img" aria-label="Chart: clicks per day"></canvas></div>
         <div class="grid">
-          <div class="reveal" style="--d:0"><h3>Countries</h3><canvas id="c-country"></canvas></div>
-          <div class="reveal" style="--d:1"><h3>Referrers</h3><canvas id="c-ref"></canvas></div>
-          <div class="reveal" style="--d:0"><h3>Devices</h3><canvas id="c-device"></canvas></div>
-          <div class="reveal" style="--d:1"><h3>Browsers</h3><canvas id="c-browser"></canvas></div>
+          <div class="reveal" style="--d:0"><h3>Countries</h3><canvas id="c-country" role="img" aria-label="Chart: clicks by country"></canvas></div>
+          <div class="reveal" style="--d:1"><h3>Referrers</h3><canvas id="c-ref" role="img" aria-label="Chart: clicks by referrer"></canvas></div>
+          <div class="reveal" style="--d:0"><h3>Devices</h3><canvas id="c-device" role="img" aria-label="Chart: clicks by device"></canvas></div>
+          <div class="reveal" style="--d:1"><h3>Browsers</h3><canvas id="c-browser" role="img" aria-label="Chart: clicks by browser"></canvas></div>
         </div>
       </section>
     </section>
@@ -220,7 +224,7 @@
 
   <footer>
     <span>MicroURL<span class="dot">.</span></span>
-    <span class="muted">Serverless on AWS — Lambda · API Gateway · DynamoDB · SQS · CloudFront · Cognito</span>
+    <span class="muted">Runs serverless on AWS: Lambda, API Gateway, DynamoDB, SQS, CloudFront and Cognito.</span>
   </footer>
 </body>
 </html>

@@ -126,7 +126,6 @@ async function logout() {
   if (t?.refresh_token) cognito('RevokeToken', { Token: t.refresh_token }).catch(() => {});
   history.pushState(null, '', '/');
   route();
-  toast('Signed out', 'ok');
 }
 
 /* =====================================================================
@@ -286,8 +285,8 @@ function moveInk() {
   const sel = qsa('#auth-tabs [role=tab]').find((b) => b.getAttribute('aria-selected') === 'true');
   const ink = document.querySelector('.tab-ink');
   if (!sel || !ink) return;
-  ink.style.left = `${sel.offsetLeft}px`;
-  ink.style.width = `${sel.offsetWidth}px`;
+  // transform only (no layout animation): the ink is 100px wide and scaled to the tab
+  ink.style.transform = `translateX(${sel.offsetLeft}px) scaleX(${sel.offsetWidth / 100})`;
 }
 
 function formError(form, msg) {
@@ -315,8 +314,8 @@ function bindPasswordMeter(inputId) {
     const r = passwordRules(input.value);
     const score = Object.values(r).filter(Boolean).length + (input.value.length >= 14 ? 1 : 0);
     for (const li of items) li.classList.toggle('ok', r[li.dataset.rule]);
-    bar.style.width = `${Math.min(100, score * 20)}%`;
-    bar.style.background = ['var(--danger)', 'var(--danger)', '#f59e0b', '#f59e0b', 'var(--accent)', 'var(--ok)'][score];
+    bar.style.transform = `scaleX(${Math.min(1, score / 5)})`;
+    bar.style.background = ['var(--danger)', 'var(--danger)', 'var(--warn)', 'var(--warn)', 'var(--accent)', 'var(--ok)'][score];
   });
 }
 
@@ -624,13 +623,12 @@ function linkRow(l, i, highlight) {
       tr.classList.add('out');
       setTimeout(() => { tr.remove(); updateCount(); }, REDUCED ? 0 : 320);
       if (currentCode === l.code) $('stats').hidden = true;
-      toast('Link deleted', 'ok');
     } catch (err) { toast(err.message, 'err'); renderActions(); }
   };
   renderActions();
   tr.append(
     el('td', {}, el('a', { href: l.shortUrl, target: '_blank', rel: 'noopener', textContent: `/r/${l.code}` })),
-    el('td', { className: 'dest', title: l.url, textContent: l.title ? `${l.title} — ${l.url}` : l.url }),
+    el('td', { className: 'dest', title: l.url, textContent: l.title ? `${l.title}: ${l.url}` : l.url }),
     el('td', { className: 'num', textContent: l.clicks.toLocaleString() }),
     el('td', { textContent: new Date(l.createdAt).toLocaleDateString() }),
     actions,
@@ -731,7 +729,6 @@ async function onCreate(e) {
       result.hidden = true;
       void result.offsetWidth; // re-trigger the entrance animation
       result.hidden = false;
-      toast('Short link created', 'ok');
       await loadLinks({ highlight: link.code });
     } catch (err) {
       urlField.classList.add('invalid');
@@ -746,6 +743,7 @@ async function onCreate(e) {
 let typingTimer = null;
 function startTyping() {
   const target = $('typed');
+  $('demo-host').textContent = location.host; // the real short-link format of this deployment
   const words = ['spring-sale', 'k8Xa2Pq', 'aws-docs', 'cv-2026'];
   if (REDUCED) { target.textContent = words[0]; return; }
   let w = 0; let i = 0; let deleting = false;

@@ -10,3 +10,4 @@ bootstrap/terraform.tfvars
 loadtest/results/
 .env
 .DS_Store
+.hallmark/
