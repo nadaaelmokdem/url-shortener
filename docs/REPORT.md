@@ -1,15 +1,15 @@
 ---
-title: "Snip: A Serverless URL Shortener with Click Analytics on AWS"
+title: "MicroURL: A Serverless URL Shortener with Click Analytics on AWS"
 subtitle: "Cloud Computing Project Report"
 ---
 
 | | |
 |------------------------|----------------------------------------------------------------------------|
-| **Project title** | Snip: Serverless URL Shortener with Analytics, Click Tracking, Statistics Dashboard and Rate Limiting |
+| **Project title** | MicroURL: Serverless URL Shortener with Analytics, Click Tracking, Statistics Dashboard and Rate Limiting |
 | **Course / module** | *[course code and name]* |
 | **Team** | *[Name 1 (ID)]* · *[Name 2 (ID)]* · *[Name 3 (ID)]* · *[Name 4 (ID)]* |
-| **Public URL** | *[https://dxxxxxxxxxxxx.cloudfront.net]* |
-| **Repository** | *[https://github.com/<team>/url-shortener]* |
+| **Public URL** | https://d1bmjb321goiov.cloudfront.net |
+| **Repository** | https://github.com/nadaaelmokdem/url-shortener |
 | **Date** | *[submission date]* |
 
 \newpage

@@ -118,11 +118,11 @@ async function loadLinks() {
   tbody.replaceChildren();
   $('empty').hidden = items.length > 0;
   for (const l of items) {
-    const copy = el('button', { className: 'btn ghost small', textContent: 'Copy', onclick: async () => {
+    const copy = el('button', { className: 'link-btn', textContent: 'Copy', onclick: async () => {
       await navigator.clipboard.writeText(l.shortUrl); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1200);
     } });
-    const stats = el('button', { className: 'btn ghost small', textContent: 'Stats', onclick: () => showStats(l.code) });
-    const del = el('button', { className: 'btn ghost small danger', textContent: 'Delete', onclick: async () => {
+    const stats = el('button', { className: 'link-btn', textContent: 'Stats', onclick: () => showStats(l.code) });
+    const del = el('button', { className: 'link-btn danger', textContent: 'Delete', onclick: async () => {
       if (!confirm(`Delete ${l.shortUrl}?`)) return;
       await api(`/api/links/${encodeURIComponent(l.code)}`, { method: 'DELETE' });
       if (currentCode === l.code) $('stats').hidden = true;
@@ -133,22 +133,39 @@ async function loadLinks() {
       el('td', { className: 'dest', title: l.url, textContent: l.title ? `${l.title} — ${l.url}` : l.url }),
       el('td', { className: 'num', textContent: l.clicks.toLocaleString() }),
       el('td', { textContent: new Date(l.createdAt).toLocaleDateString() }),
-      el('td', { className: 'actions' }, copy, ' ', stats, ' ', del),
+      el('td', { className: 'actions' }, copy, stats, del),
     ));
   }
 }
 
-const PALETTE = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#f97316', '#64748b', '#ec4899'];
+// Minimal palette: one accent, then greys.
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const ACCENT = () => css('--accent') || '#2f6bff';
+const GREYS = ['#0a0a0a', '#5c5c5c', '#9a9a9a', '#c8c8c8', '#e2e2e2'];
 
 function drawChart(id, type, labels, data, extra = {}) {
   charts[id]?.destroy();
+  const accent = ACCENT();
+  const text = css('--muted') || '#6b6b6b';
+  const line = css('--line') || '#ececec';
+  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+  Chart.defaults.color = text;
+  const dataset = type === 'line'
+    ? { data, borderColor: accent, backgroundColor: accent + '14', fill: true, tension: 0.35, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4 }
+    : type === 'bar'
+      ? { data, backgroundColor: data.map((_, i) => (i === 0 ? accent : '#bdbdbd')), borderRadius: 4, barThickness: 14 }
+      : { data, backgroundColor: [accent, ...GREYS], borderWidth: 0 };
   charts[id] = new Chart($(id), {
     type,
-    data: { labels, datasets: [{ data, backgroundColor: type === 'line' ? 'rgba(79,70,229,.15)' : PALETTE, borderColor: type === 'line' ? '#4f46e5' : undefined, fill: type === 'line', tension: 0.3 }] },
+    data: { labels, datasets: [dataset] },
     options: {
-      maintainAspectRatio: type !== 'line' ? true : false,
-      plugins: { legend: { display: type === 'doughnut' } },
-      scales: type === 'doughnut' ? {} : { y: { beginAtZero: true, ticks: { precision: 0 } } },
+      maintainAspectRatio: type !== 'line',
+      cutout: type === 'doughnut' ? '72%' : undefined,
+      plugins: { legend: { display: type === 'doughnut', position: 'right', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true } } },
+      scales: type === 'doughnut' ? {} : {
+        x: { grid: { display: false }, border: { color: line }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
+        y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: line }, border: { display: false } },
+      },
       ...extra,
     },
   });

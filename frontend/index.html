@@ -3,74 +3,91 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Snip — URL Shortener</title>
+  <title>MicroURL — short links, real analytics</title>
+  <meta name="description" content="MicroURL turns long links into short ones and shows who clicks them.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111'/%3E%3Ccircle cx='23' cy='22' r='3.5' fill='%232f6bff'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
   <link rel="stylesheet" href="/style.css">
   <script src="/config.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header class="top">
-    <div class="brand">✂ Snip</div>
-    <div id="user-area">
-      <span id="user-email" class="muted"></span>
-      <button id="login-btn" class="btn">Sign in</button>
-      <button id="logout-btn" class="btn ghost" hidden>Sign out</button>
-    </div>
+  <header class="nav">
+    <a class="logo" href="/">MicroURL<span class="dot">.</span></a>
+    <nav class="nav-right">
+      <span id="user-email" class="muted small"></span>
+      <button id="login-btn" class="link-btn">Sign in</button>
+      <button id="logout-btn" class="link-btn" hidden>Sign out</button>
+    </nav>
   </header>
 
   <main>
-    <section id="welcome" class="card">
-      <h1>Short links with real analytics</h1>
-      <p class="muted">Sign in to create short links and see who clicks them: clicks over time, countries, referrers and devices.</p>
-      <button class="btn" onclick="login()">Sign in or create an account</button>
+    <!-- Signed out -->
+    <section id="welcome" class="hero">
+      <p class="eyebrow">URL shortener · click analytics</p>
+      <h1>Make long links<br>short<span class="dot">.</span></h1>
+      <p class="lead">Shorten any link, share it anywhere, and see exactly who clicks it: when, from where, and on what device.</p>
+      <div class="hero-actions">
+        <button class="btn" onclick="login()">Get started — it's free</button>
+        <button class="btn ghost" onclick="login()">Sign in</button>
+      </div>
+      <ul class="features">
+        <li><strong>Fast</strong><span>Redirects served from the edge in milliseconds.</span></li>
+        <li><strong>Insightful</strong><span>Clicks over time, countries, referrers and devices.</span></li>
+        <li><strong>Private</strong><span>Visitor IPs are never stored. Your links are yours only.</span></li>
+      </ul>
     </section>
 
+    <!-- Signed in -->
     <section id="app" hidden>
-      <form id="create-form" class="card">
-        <h2>Create a short link</h2>
-        <div class="row">
-          <input id="url" type="url" placeholder="https://example.com/a/very/long/link" required maxlength="2048">
-          <button class="btn" type="submit">Shorten</button>
+      <form id="create-form" class="create">
+        <h1 class="h-app">Make long links short<span class="dot">.</span></h1>
+        <div class="url-row">
+          <input id="url" type="url" placeholder="Paste a long link…" required maxlength="2048" autocomplete="off" aria-label="Long URL">
+          <button class="btn" type="submit">Shorten <span aria-hidden="true">→</span></button>
         </div>
         <details>
-          <summary>Options</summary>
-          <div class="row">
-            <label>Custom alias <input id="alias" pattern="[A-Za-z0-9_-]{3,32}" placeholder="spring-sale"></label>
-            <label>Title <input id="title" maxlength="120" placeholder="Campaign name"></label>
-            <label>Expires <input id="expires" type="date"></label>
+          <summary>More options</summary>
+          <div class="options">
+            <label>Custom alias<input id="alias" pattern="[A-Za-z0-9_-]{3,32}" placeholder="spring-sale"></label>
+            <label>Title<input id="title" maxlength="120" placeholder="Campaign name"></label>
+            <label>Expires<input id="expires" type="date"></label>
           </div>
         </details>
         <p id="create-msg" class="msg" role="status"></p>
       </form>
 
-      <section class="card">
-        <div class="row between"><h2>Your links</h2><button class="btn ghost" id="refresh">Refresh</button></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Short link</th><th>Destination</th><th class="num">Clicks</th><th>Created</th><th></th></tr></thead>
-            <tbody id="links"></tbody>
-          </table>
+      <section class="block">
+        <div class="block-head">
+          <h2>Your links</h2>
+          <button class="link-btn" id="refresh">Refresh</button>
         </div>
-        <p id="empty" class="muted" hidden>No links yet. Create your first one above.</p>
+        <table class="links">
+          <thead><tr><th>Short link</th><th>Destination</th><th class="num">Clicks</th><th>Created</th><th></th></tr></thead>
+          <tbody id="links"></tbody>
+        </table>
+        <p id="empty" class="muted empty" hidden>No links yet. Paste one above to get started.</p>
       </section>
 
-      <section id="stats" class="card" hidden>
-        <div class="row between">
-          <h2>Analytics: <span id="stats-code"></span></h2>
-          <select id="stats-days">
+      <section id="stats" class="block" hidden>
+        <div class="block-head">
+          <h2>Analytics <span id="stats-code" class="mono muted"></span></h2>
+          <select id="stats-days" aria-label="Time range">
             <option value="7">Last 7 days</option>
             <option value="30" selected>Last 30 days</option>
             <option value="90">Last 90 days</option>
           </select>
         </div>
         <div class="kpis">
-          <div class="kpi"><div class="kpi-v" id="k-total">–</div><div class="kpi-l">Clicks (all time)</div></div>
-          <div class="kpi"><div class="kpi-v" id="k-window">–</div><div class="kpi-l">Clicks in range</div></div>
-          <div class="kpi"><div class="kpi-v" id="k-unique">–</div><div class="kpi-l">Unique visitors</div></div>
-          <div class="kpi"><div class="kpi-v" id="k-bots">–</div><div class="kpi-l">Bot clicks</div></div>
+          <div><div class="kpi-v" id="k-total">–</div><div class="kpi-l">Total clicks</div></div>
+          <div><div class="kpi-v" id="k-window">–</div><div class="kpi-l">In range</div></div>
+          <div><div class="kpi-v" id="k-unique">–</div><div class="kpi-l">Unique visitors</div></div>
+          <div><div class="kpi-v" id="k-bots">–</div><div class="kpi-l">Bots</div></div>
         </div>
-        <div class="chart-wide"><canvas id="c-time"></canvas></div>
+        <div class="chart-wide"><canvas id="c-time" aria-label="Clicks per day"></canvas></div>
         <div class="grid">
           <div><h3>Countries</h3><canvas id="c-country"></canvas></div>
           <div><h3>Referrers</h3><canvas id="c-ref"></canvas></div>
@@ -80,6 +97,10 @@
       </section>
     </section>
   </main>
-  <footer class="muted">Serverless on AWS · Lambda · API Gateway · DynamoDB · SQS · CloudFront · Cognito</footer>
+
+  <footer>
+    <span>MicroURL<span class="dot">.</span></span>
+    <span class="muted">Serverless on AWS — Lambda · API Gateway · DynamoDB · SQS · CloudFront · Cognito</span>
+  </footer>
 </body>
 </html>

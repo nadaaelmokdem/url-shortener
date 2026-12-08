@@ -1,4 +1,4 @@
-# Snip: Serverless URL Shortener with Analytics (AWS)
+# MicroURL: Serverless URL Shortener with Analytics (AWS)
 
 A URL shortener that runs fully serverless on AWS. It includes per-click analytics, a statistics dashboard, layered rate limiting, Cognito login, encryption everywhere, CloudWatch monitoring with alerts, and a GitHub Actions + Terraform pipeline.
 
