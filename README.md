@@ -227,3 +227,7 @@ Roughly **$14/month at list price** for 1M redirects/month, and **about $3/month
 ```bash
 cd docs && pandoc REPORT.md -o REPORT.docx --resource-path=. --reference-doc=reference.docx
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
