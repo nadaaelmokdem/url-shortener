@@ -425,7 +425,6 @@ function wireAuth() {
         Object.assign(pending, { email, password, remember: true });
         clearCode('verify');
         setMode('verify');
-        toast('Check your email for a 6-digit code');
       } catch (err) {
         formError(form, err.message);
       }
