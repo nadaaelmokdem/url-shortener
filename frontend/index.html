@@ -99,7 +99,19 @@
 
         <!-- Verify email -->
         <form id="f-verify" class="auth-form" data-mode="verify" novalidate hidden>
-          <div class="mail-icon" aria-hidden="true"><span></span></div>
+          <div class="envelope" id="envelope" aria-hidden="true">
+            <svg viewBox="0 -22 72 82" width="72" height="82">
+              <path class="env-flap-back" d="M5 21 L36 0 L67 21 Z"/>
+              <rect class="env-body" x="4" y="20" width="64" height="38" rx="5"/>
+              <g class="env-letter">
+                <rect x="12" y="12" width="48" height="36" rx="3"/>
+                <path d="M20 22 H44 M20 29 H52 M20 36 H38"/>
+              </g>
+              <path class="env-pocket" d="M4 26 L36 44 L68 26 V53 A5 5 0 0 1 63 58 H9 A5 5 0 0 1 4 53 Z"/>
+              <path class="env-flap" d="M5 21 L36 42 L67 21 Z"/>
+            </svg>
+            <span class="env-badge"><svg viewBox="0 0 16 16"><path d="M4 8.5l2.5 2.5L12 5.5"/></svg></span>
+          </div>
           <p class="muted">We sent a 6-digit code to <strong id="verify-email"></strong>.</p>
           <div class="code" data-code="verify"></div>
           <p class="form-error" role="alert"></p>

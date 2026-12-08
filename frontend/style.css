@@ -194,12 +194,70 @@ h1 { font-size: clamp(44px, 9vw, 88px); line-height: 1.02; letter-spacing: -0.04
 }
 .code input:focus { border-color: var(--text); transform: translateY(-2px); }
 .code input.filled { background: var(--soft); }
-.mail-icon { width: 56px; height: 40px; border: 2px solid var(--text); border-radius: 8px; position: relative; margin-bottom: 20px; animation: float 3s ease-in-out infinite; }
-.mail-icon span { position: absolute; inset: 0; }
-.mail-icon span::before, .mail-icon span::after { content: ""; position: absolute; top: 4px; width: 32px; height: 2px; background: var(--text); }
-.mail-icon span::before { left: -2px; transform-origin: left; transform: rotate(32deg); }
-.mail-icon span::after { right: -2px; transform-origin: right; transform: rotate(-32deg); }
-.mail-icon::after { content: ""; position: absolute; top: -6px; right: -6px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); animation: pop .6s var(--ease-spring) .3s both; }
+/* ---------- Verification screen: envelope + code boxes ---------- */
+.envelope { position: relative; width: 72px; height: 82px; margin: -22px 0 12px; }
+.envelope svg { overflow: visible; }
+.envelope > svg { display: block; }
+.envelope path, .envelope rect { stroke: var(--text); stroke-width: 2; stroke-linejoin: round; fill: var(--bg); }
+.env-letter path { fill: none; stroke: var(--faint); stroke-linecap: round; }
+.env-flap, .env-flap-back, .env-letter { transform-box: fill-box; }
+.env-flap { transform-origin: 50% 0; }
+.env-flap-back { transform-origin: 50% 100%; transform: scaleY(0); }
+.env-letter { transform: translateY(0); }
+.envelope.idle { animation: float 3s ease-in-out infinite; }
+.envelope.idle .env-flap { transform: scaleY(0); }
+.envelope.idle .env-flap-back { transform: none; }
+.envelope.idle .env-letter { transform: translateY(-16px); }
+.envelope.play { animation: env-drop .6s var(--ease-spring) both, float 3s ease-in-out 1.8s infinite; }
+.envelope.play .env-flap { animation: flap-close-to-open .25s ease-in .55s both; }
+.envelope.play .env-flap-back { animation: flap-back-open .3s var(--ease) .8s both; }
+.envelope.play .env-letter { animation: letter-rise .7s var(--ease-spring) 1.05s both; }
+.envelope.resend { animation: env-send .9s var(--ease) both; }
+.envelope.resend .env-flap { transform: none; }
+.env-badge {
+  position: absolute; top: 14px; right: -8px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 3px var(--bg); transform: scale(0);
+  display: grid; place-items: center;
+}
+.envelope.play .env-badge, .envelope.idle .env-badge { animation: pop .5s var(--ease-spring) 1.5s both; }
+.envelope.idle .env-badge { animation-delay: 0s; }
+.env-badge::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--accent); animation: ping 1.8s ease-out 2s infinite; }
+.env-badge svg { width: 14px; height: 14px; position: relative; z-index: 1; opacity: 0; }
+.env-badge svg path { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 14; stroke-dashoffset: 14; }
+.envelope.done .env-badge { background: var(--ok); transform: scale(1.35); transition: transform .4s var(--ease-spring), background .2s; animation: none; }
+.envelope.done .env-badge::after { display: none; }
+.envelope.done .env-badge svg { opacity: 1; }
+.envelope.done .env-badge svg path { animation: draw .4s var(--ease) .15s forwards; }
+.envelope.done .env-letter { transform: translateY(-16px); animation: letter-done .5s var(--ease-spring) both; }
+
+@keyframes env-drop { from { opacity: 0; transform: translateY(-40px) rotate(-8deg) scale(.8); } to { opacity: 1; transform: none; } }
+@keyframes flap-close-to-open { from { transform: scaleY(1); } to { transform: scaleY(0); } }
+@keyframes flap-back-open { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes letter-rise { from { transform: translateY(0); } to { transform: translateY(-16px); } }
+@keyframes letter-done { 0% { transform: translateY(-16px); } 40% { transform: translateY(-24px); } 100% { transform: translateY(-16px); } }
+@keyframes env-send {
+  0% { transform: none; opacity: 1; }
+  35% { transform: translate(120px, -40px) rotate(18deg) scale(.6); opacity: 0; }
+  36% { transform: translate(-80px, 10px) rotate(-12deg) scale(.7); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes ping { from { transform: scale(1); opacity: .5; } to { transform: scale(2.4); opacity: 0; } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+/* boxes: staggered entrance, digit pop, checking wave, success / error */
+.auth-form.entering .code input { animation: box-in .45s var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 60ms + .15s); }
+.auth-form .code input.pop-digit { animation: digit-pop .3s var(--ease-spring); }
+.auth-form .code.checking input { animation: box-wave .9s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 90ms); border-color: var(--accent); }
+.auth-form .code.success input { animation: box-ok .5s var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.auth-form .code.error input { border-color: var(--danger); color: var(--danger); background: rgba(217, 45, 32, .06); animation: shake .45s; }
+@keyframes box-in { from { opacity: 0; transform: translateY(14px) scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes digit-pop { 0% { transform: scale(.8); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes box-wave { 0%, 100% { transform: none; } 30% { transform: translateY(-8px); background: var(--accent-soft); } }
+@keyframes box-ok {
+  0% { transform: none; }
+  50% { transform: translateY(-6px) scale(1.06); border-color: var(--ok); }
+  100% { transform: none; border-color: var(--ok); color: var(--ok); background: rgba(10, 138, 74, .08); }
+}
 
 /* ---------- Dashboard: create ---------- */
 .create { padding: 32px 0 24px; }

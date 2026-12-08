@@ -145,6 +145,8 @@ async function withLoading(btn, fn) {
   try { return await fn(); } finally { btn.classList.remove('loading'); btn.disabled = false; }
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 function replay(el, cls) {
   el.classList.remove(cls);
   void el.offsetWidth; // restart the CSS animation
@@ -266,7 +268,14 @@ function setMode(next) {
   const email = pending.email || $('si-email').value || $('su-email').value;
   if (next === 'signin' && email && !$('si-email').value) $('si-email').value = email;
   if (next === 'forgot' && email) $('fp-email').value = email;
-  if (next === 'verify') { $('verify-email').textContent = pending.email; startResendCooldown(); }
+  if (next === 'verify') {
+    $('verify-email').textContent = pending.email;
+    startResendCooldown();
+    const env = $('envelope');
+    env.classList.remove('idle', 'done', 'resend');
+    $('f-verify').querySelector('.code').classList.remove('checking', 'success', 'error');
+    replay(env, 'play');
+  }
   if (next === 'reset') $('reset-email').textContent = pending.email;
 
   const first = qsa(`.auth-form[data-mode="${next}"] input`).find((i) => !i.value && i.type !== 'checkbox');
@@ -320,10 +329,15 @@ function buildCode(container) {
   const boxes = Array.from({ length: 6 }, (_, i) => el('input', {
     inputMode: 'numeric', autocomplete: i === 0 ? 'one-time-code' : 'off', maxLength: 1, ariaLabel: `Digit ${i + 1}`,
   }));
+  boxes.forEach((b, i) => b.style.setProperty('--i', i)); // stagger index for CSS animations
   boxes.forEach((b, i) => {
     b.addEventListener('input', () => {
       b.value = b.value.replace(/\D/g, '').slice(-1);
       b.classList.toggle('filled', Boolean(b.value));
+      container.classList.remove('error');
+      const err = container.closest('form').querySelector('.form-error');
+      if (err) err.textContent = '';
+      if (b.value) replay(b, 'pop-digit');
       if (b.value && boxes[i + 1]) boxes[i + 1].focus();
       if (boxes.every((x) => x.value)) container.closest('form').requestSubmit();
     });
@@ -425,9 +439,18 @@ function wireAuth() {
     const form = e.currentTarget;
     const code = codeValue('verify');
     if (code.length !== 6) return formError(form, 'Enter all 6 digits.');
+    const boxes = form.querySelector('.code');
+    const env = $('envelope');
+    boxes.classList.remove('error', 'success');
+    boxes.classList.add('checking');
     withLoading(form.querySelector('[type=submit]'), async () => {
       try {
         await cognito('ConfirmSignUp', { Username: pending.email, ConfirmationCode: code });
+        // success: green wave across the boxes and a check on the envelope, then continue
+        boxes.classList.replace('checking', 'success');
+        env.classList.remove('play', 'resend');
+        env.classList.add('idle', 'done');
+        await sleep(1100);
         if (pending.password) {
           await signIn(pending.email, pending.password, pending.remember);
           await afterSignIn('Your account is ready. Welcome to MicroURL!');
@@ -436,9 +459,14 @@ function wireAuth() {
           toast('Email verified. You can sign in now', 'ok');
         }
       } catch (err) {
-        clearCode('verify');
-        qsa('[data-code="verify"] input')[0].focus();
-        formError(form, err.message);
+        boxes.classList.remove('checking');
+        replay(boxes, 'error'); // boxes turn red and shake
+        form.querySelector('.form-error').textContent = err.message;
+        setTimeout(() => {
+          clearCode('verify');
+          boxes.classList.remove('error');
+          qsa('[data-code="verify"] input')[0].focus();
+        }, 700);
       }
     });
   });
@@ -446,6 +474,10 @@ function wireAuth() {
   $('resend').addEventListener('click', async () => {
     try {
       await cognito('ResendConfirmationCode', { Username: pending.email });
+      const env = $('envelope');
+      env.classList.remove('play', 'done');
+      env.classList.add('idle');
+      replay(env, 'resend'); // the envelope flies off and a fresh one comes back
       toast('New code sent', 'ok');
       startResendCooldown();
     } catch (err) { formError($('f-verify'), err.message); }
