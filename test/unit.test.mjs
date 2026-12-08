@@ -97,3 +97,13 @@ test('clientIp and origin verification', () => {
   assert.ok(!fromTrustedOrigin({ headers: { 'x-origin-verify': 'abd' } }, 'abc'));
   assert.ok(!fromTrustedOrigin({ headers: {} }, 'abc'));
 });
+
+test('validateTargetUrl blocks private-address bypasses found with SecLists-style probing', () => {
+  for (const u of ['http://[::ffff:127.0.0.1]', 'http://[::ffff:7f00:1]', 'http://[0:0:0:0:0:ffff:10.0.0.1]',
+    'http://localhost.', 'http://[::]', 'http://100.64.0.1', 'http://2130706433', 'http://0x7f000001']) {
+    assert.ok(validateTargetUrl(u).error, `${u} should be blocked`);
+  }
+  for (const u of ['http://[::ffff:8.8.8.8]', 'https://100.128.0.1', 'https://example.com']) {
+    assert.ok(validateTargetUrl(u).url, `${u} should be allowed`);
+  }
+});

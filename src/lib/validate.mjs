@@ -2,16 +2,30 @@ import { isIP } from 'node:net';
 
 export const MAX_URL_LENGTH = 2048;
 
+function isPrivateV4(h) {
+  const [a, b] = h.split('.').map(Number);
+  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127); // carrier-grade NAT (RFC 6598)
+}
+
 function isPrivateHost(host) {
-  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
+  // "localhost." (trailing dot) is the same host as "localhost"
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h.endsWith('.local')) return true;
   const v = isIP(h);
-  if (v === 4) {
-    const [a, b] = h.split('.').map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  if (v === 4) return isPrivateV4(h);
+  if (v === 6) {
+    if (h === '::' || h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80')) return true;
+    // IPv4-mapped IPv6 (::ffff:7f00:1 is 127.0.0.1): check the embedded IPv4 address
+    const m = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (m) {
+      const hi = parseInt(m[1], 16); const lo = parseInt(m[2], 16);
+      return isPrivateV4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
+    const dotted = h.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (dotted) return isPrivateV4(dotted[1]);
   }
-  if (v === 6) return h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80');
   return false;
 }
 

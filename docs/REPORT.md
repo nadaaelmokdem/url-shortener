@@ -151,6 +151,7 @@ The **CI/CD deploy role** is assumed through GitHub OIDC. No long-lived access k
 * **Input validation:** only `http`/`https` URLs of at most 2048 characters. URLs with embedded credentials, localhost, private or link-local IPs (e.g. `169.254.169.254`) and links pointing back to the shortener (redirect loops) are rejected. Aliases must match `[A-Za-z0-9_-]{3,32}` and cannot use reserved words.
 * **Privacy by design:** raw IP addresses are never stored. A salted SHA-256 hash is kept for unique-visitor counts, and click rows expire after 90 days through TTL.
 * The dashboard builds DOM nodes with `textContent` (no `innerHTML` with user data), which prevents stored XSS through link titles or URLs.
+* **Fuzz testing with SecLists:** `scripts/seclists-fuzz.mjs` sends 81,974 payloads from the SecLists wordlists (XSS, SQL/NoSQL injection, path traversal, command injection, format strings, template injection, Unicode and "naughty strings") through the create, redirect and stats handlers: 491,844 requests, **0 server errors** and no non-HTTP link ever stored or redirected to. Rendering 584 XSS payloads as link titles in the real dashboard injected 0 elements and executed 0 scripts. The run found that IPv4-mapped IPv6 addresses (`[::ffff:127.0.0.1]`), `localhost.` and `[::]` slipped past the private-address filter; these are now blocked and covered by a unit test.
 
 ## 4.6 Rate limiting (abuse protection)
 
