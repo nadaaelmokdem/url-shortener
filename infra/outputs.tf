@@ -35,3 +35,8 @@ output "dashboard_url" {
 output "function_names" {
   value = { for k, f in aws_lambda_function.fn : k => f.function_name }
 }
+
+output "websocket_url" {
+  description = "Live click updates (WebSocket); the dashboard connects with its Cognito access token"
+  value       = "${aws_apigatewayv2_api.ws.api_endpoint}/${local.ws_stage}"
+}

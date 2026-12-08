@@ -82,3 +82,35 @@ resource "aws_dynamodb_table" "ratelimit" {
     kms_key_arn = aws_kms_key.main.arn
   }
 }
+
+# Live dashboard connections (WebSocket): connectionId -> owner. Rows expire with the login token.
+resource "aws_dynamodb_table" "connections" {
+  name         = "${local.name}-connections"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "connectionId"
+
+  attribute {
+    name = "connectionId"
+    type = "S"
+  }
+  attribute {
+    name = "owner"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "owner-index"
+    hash_key        = "owner"
+    projection_type = "KEYS_ONLY"
+  }
+
+  ttl {
+    attribute_name = "ttl"
+    enabled        = true
+  }
+
+  server_side_encryption {
+    enabled     = true
+    kms_key_arn = aws_kms_key.main.arn
+  }
+}

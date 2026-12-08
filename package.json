@@ -7,9 +7,10 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node --check src/handlers/api.mjs && node --check src/handlers/redirect.mjs && node --check src/handlers/processor.mjs"
+    "check": "node --check src/handlers/api.mjs && node --check src/handlers/redirect.mjs && node --check src/handlers/processor.mjs && node --check src/handlers/ws.mjs"
   },
   "devDependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.600.0",
     "@aws-sdk/client-dynamodb": "^3.600.0",
     "@aws-sdk/client-sqs": "^3.600.0",
     "@aws-sdk/lib-dynamodb": "^3.600.0"

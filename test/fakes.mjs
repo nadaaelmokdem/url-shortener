@@ -15,7 +15,11 @@ export function fakeDeps(overrides = {}) {
     async deleteOwned(code, owner) {
       const l = linkMap.get(code); if (!l || l.owner !== owner) return false; linkMap.delete(code); return true;
     },
-    async addClicks(code, n, last) { const l = linkMap.get(code); if (l) { l.clicks = (l.clicks || 0) + n; l.lastClickAt = last; } },
+    async addClicks(code, n, last) {
+      const l = linkMap.get(code); if (!l) return null;
+      l.clicks = (l.clicks || 0) + n; l.lastClickAt = last;
+      return { owner: l.owner, clicks: l.clicks };
+    },
   };
   const clicks = {
     rows: clickRows,

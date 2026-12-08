@@ -20,6 +20,7 @@ locals {
   links_arn  = aws_dynamodb_table.links.arn
   clicks_arn = aws_dynamodb_table.clicks.arn
   rl_arn     = aws_dynamodb_table.ratelimit.arn
+  conn_arn   = aws_dynamodb_table.connections.arn
 
   # Per-function data-plane permissions.
   fn_statements = {
@@ -40,6 +41,13 @@ locals {
         actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ChangeMessageVisibility"]
         resources = [aws_sqs_queue.clicks.arn]
       },
+      # live push: find the owner's open dashboards, send to them, forget closed ones
+      { actions = ["dynamodb:Query"], resources = ["${local.conn_arn}/index/owner-index"] },
+      { actions = ["dynamodb:DeleteItem"], resources = [local.conn_arn] },
+      { actions = ["execute-api:ManageConnections"], resources = ["${aws_apigatewayv2_api.ws.execution_arn}/${local.ws_stage}/POST/@connections/*"] },
+    ]
+    ws = [
+      { actions = ["dynamodb:PutItem", "dynamodb:DeleteItem"], resources = [local.conn_arn] },
     ]
   }
 }

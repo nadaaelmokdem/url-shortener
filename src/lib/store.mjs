@@ -62,16 +62,20 @@ export const linkStore = {
       throw e;
     }
   },
+  /** Returns { owner, clicks } after the update, or null if the link no longer exists. */
   async addClicks(code, n, lastClickAt) {
     try {
-      await ddb.send(new UpdateCommand({
+      const r = await ddb.send(new UpdateCommand({
         TableName: env('LINKS_TABLE'), Key: { code },
         UpdateExpression: 'ADD clicks :n SET lastClickAt = :t',
         ConditionExpression: 'attribute_exists(code)', // don't resurrect deleted links
         ExpressionAttributeValues: { ':n': n, ':t': lastClickAt },
+        ReturnValues: 'ALL_NEW',
       }));
+      return { owner: r.Attributes.owner, clicks: r.Attributes.clicks };
     } catch (e) {
       if (e.name !== 'ConditionalCheckFailedException') throw e;
+      return null;
     }
   },
 };

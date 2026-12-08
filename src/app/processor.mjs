@@ -6,7 +6,7 @@ import { emitMetric, log } from '../lib/metrics.mjs';
  * Uses partial batch responses so one bad message doesn't make the whole batch retry.
  */
 export function createProcessor(deps) {
-  const { links, clicks, config } = deps;
+  const { links, clicks, config, live } = deps;
 
   return async function handler(event) {
     const failures = [];
@@ -47,16 +47,46 @@ export function createProcessor(deps) {
       return { batchItemFailures: (event.Records || []).map((r) => ({ itemIdentifier: r.messageId })) };
     }
 
+    const updates = new Map(); // owner -> [{ code, clicks, lastClickAt }]
     for (const [code, agg] of counts) {
       try {
-        await links.addClicks(code, agg.n, agg.last);
+        const res = await links.addClicks(code, agg.n, agg.last);
+        if (res?.owner) {
+          const list = updates.get(res.owner) || [];
+          list.push({ code, clicks: res.clicks, added: agg.n, lastClickAt: agg.last });
+          updates.set(res.owner, list);
+        }
       } catch (e) {
         log('error', 'counter update failed', { code, err: e.message });
         failures.push(...agg.msgIds.map((itemIdentifier) => ({ itemIdentifier })));
       }
     }
 
+    if (live && updates.size) await pushLive(live, updates);
+
     emitMetric('ClickProcessed', rows.length);
     return { batchItemFailures: failures };
   };
+}
+
+/**
+ * Best-effort push of new click totals to each owner's open dashboards (WebSocket).
+ * Never throws: the clicks are already stored, and a missed live update only means the
+ * dashboard shows the new number on its next refresh.
+ */
+async function pushLive(live, updates) {
+  let sent = 0;
+  for (const [owner, items] of updates) {
+    try {
+      const ids = await live.connections.listByOwner(owner);
+      await Promise.all(ids.map(async (id) => {
+        const ok = await live.post(id, { type: 'clicks', items });
+        if (ok) sent++; else await live.connections.remove(id); // closed tab: forget it
+      }));
+    } catch (e) {
+      log('warn', 'live push failed', { err: e.message });
+      emitMetric('LivePushFailed');
+    }
+  }
+  if (sent) emitMetric('LivePushSent', sent);
 }

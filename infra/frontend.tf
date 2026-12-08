@@ -78,6 +78,8 @@ locals {
     "index.html" = { type = "text/html; charset=utf-8", cache = "no-cache" }
     "app.js"     = { type = "application/javascript", cache = "public, max-age=300" }
     "style.css"  = { type = "text/css", cache = "public, max-age=300" }
+    # qrcode-generator 1.4.4 (MIT, Kazuhiko Arase), vendored so the QR feature has no CDN dependency
+    "vendor/qrcode.js" = { type = "application/javascript", cache = "public, max-age=86400" }
   }
 }
 
@@ -101,6 +103,7 @@ resource "aws_s3_object" "config" {
     region         = var.region
     client_id      = aws_cognito_user_pool_client.web.id
     cognito_domain = "${aws_cognito_user_pool_domain.hosted_ui.domain}.auth.${var.region}.amazoncognito.com"
+    ws_url         = "${aws_apigatewayv2_api.ws.api_endpoint}/${local.ws_stage}"
   })
 }
 

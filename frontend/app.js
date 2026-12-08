@@ -121,6 +121,7 @@ function idClaims() {
 }
 
 async function logout() {
+  live.stop();
   const t = tokens.get();
   tokens.clear();
   if (t?.refresh_token) cognito('RevokeToken', { Token: t.refresh_token }).catch(() => {});
@@ -579,6 +580,7 @@ async function enterApp() {
   $('greeting').textContent = name ? `Hi, ${name.split(' ')[0]}` : 'Dashboard';
   observeReveals($('app'));
   await loadLinks({ skeleton: true }).catch((err) => setMsg(err.message, 'err'));
+  live.start();
 }
 
 function setMsg(text, kind = '') {
@@ -604,12 +606,14 @@ async function copyLink(url, btn) {
 
 function linkRow(l, i, highlight) {
   const tr = el('tr', { className: l.code === highlight ? 'new' : '', style: `--i:${i}` });
+  tr.dataset.code = l.code;
   const actions = el('td', { className: 'actions' });
   const renderActions = () => {
     const copy = el('button', { className: 'link-btn', textContent: 'Copy', onclick: () => copyLink(l.shortUrl, copy) });
+    const qr = el('button', { className: 'link-btn', textContent: 'QR', onclick: () => openQr(l.shortUrl, l.code) });
     const stats = el('button', { className: 'link-btn', textContent: 'Stats', onclick: () => showStats(l.code) });
     const del = el('button', { className: 'link-btn danger', textContent: 'Delete', onclick: askDelete });
-    actions.replaceChildren(copy, stats, del);
+    actions.replaceChildren(copy, qr, stats, del);
   };
   const askDelete = () => {
     const yes = el('button', { className: 'link-btn danger', textContent: 'Yes, delete', onclick: doDelete });
@@ -628,7 +632,7 @@ function linkRow(l, i, highlight) {
   tr.append(
     el('td', {}, el('a', { href: l.shortUrl, target: '_blank', rel: 'noopener', textContent: `/r/${l.code}` })),
     el('td', { className: 'dest', title: l.url, textContent: l.title ? `${l.title}: ${l.url}` : l.url }),
-    el('td', { className: 'num', textContent: l.clicks.toLocaleString() }),
+    el('td', { className: 'num clicks', textContent: l.clicks.toLocaleString() }),
     el('td', { textContent: new Date(l.createdAt).toLocaleDateString() }),
     actions,
   );
@@ -647,6 +651,95 @@ async function loadLinks({ skeleton: showSkeleton = false, highlight = null } = 
   const { items } = await api('/api/links?limit=100');
   $('links').replaceChildren(...items.map((l, i) => linkRow(l, i, highlight)));
   updateCount();
+}
+
+/* ---------- QR codes (vendor/qrcode.js, drawn on a canvas, downloadable as PNG) ---------- */
+function openQr(url, code) {
+  const dlg = $('qr-dialog');
+  const canvas = $('qr-canvas');
+  const qr = qrcode(0, 'M'); // auto version, medium error correction
+  qr.addData(url);
+  qr.make();
+  const quiet = 4; // quiet zone, in modules, required for reliable scanning
+  const n = qr.getModuleCount();
+  const scale = Math.max(4, Math.floor(480 / (n + quiet * 2)));
+  const size = (n + quiet * 2) * scale;
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = css('--qr-paper');
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = css('--qr-ink');
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+  }
+  $('qr-url').textContent = url.replace(/^https?:\/\//, '');
+  $('qr-download').onclick = () => canvas.toBlob((blob) => {
+    const a = el('a', { href: URL.createObjectURL(blob), download: `microurl-${code}.png` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, 'image/png');
+  dlg.showModal();
+}
+
+/* ---------- Live click counter (API Gateway WebSocket) ---------- */
+const live = (() => {
+  let ws = null;
+  let retry = 0;
+  let timer = null;
+  let wanted = false;
+
+  const setState = (state) => {
+    const s = $('live-status');
+    s.dataset.state = state;
+    s.querySelector('.live-label').textContent = { on: 'Live', connecting: 'Connecting', off: 'Offline' }[state];
+  };
+
+  async function connect() {
+    const base = window.APP_CONFIG?.wsUrl;
+    if (!wanted || !base) return;
+    const token = await accessToken().catch(() => null);
+    if (!token) return;
+    setState('connecting');
+    ws = new WebSocket(`${base}?token=${encodeURIComponent(token)}`);
+    ws.onopen = () => { retry = 0; setState('on'); };
+    ws.onmessage = (e) => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      if (msg.type === 'clicks') for (const item of msg.items || []) applyClicks(item);
+    };
+    ws.onclose = () => {
+      ws = null;
+      if (!wanted) return setState('off');
+      setState('connecting');
+      const delay = Math.min(30000, 1000 * 2 ** retry++); // 1s, 2s, 4s ... 30s
+      timer = setTimeout(connect, delay);
+    };
+  }
+
+  return {
+    start() { if (wanted) return; wanted = true; retry = 0; connect(); },
+    stop() { wanted = false; clearTimeout(timer); ws?.close(); setState('off'); },
+  };
+})();
+
+/** A live update for one link: { code, clicks, added, lastClickAt }. */
+function applyClicks({ code, clicks, added }) {
+  const cell = document.querySelector(`#links tr[data-code="${CSS.escape(code)}"] .clicks`);
+  if (cell) {
+    cell.textContent = Number(clicks).toLocaleString();
+    replay(cell.closest('tr'), 'bumped');
+  }
+  if (currentCode === code && !$('stats').hidden) {
+    $('k-total').textContent = Number(clicks).toLocaleString();
+    const w = $('k-window');
+    w.textContent = (Number(w.textContent.replace(/\D/g, '')) + added).toLocaleString();
+    const chart = charts['c-time'];
+    if (chart) {
+      const data = chart.data.datasets[0].data;
+      data[data.length - 1] += added; // today's bucket
+      chart.update();
+    }
+  }
 }
 
 /* ---------- Charts ---------- */
@@ -725,6 +818,7 @@ async function onCreate(e) {
       $('result-link').textContent = link.shortUrl.replace(/^https:\/\//, '');
       $('result-link').href = link.shortUrl;
       $('result-copy').onclick = () => copyLink(link.shortUrl, $('result-copy'));
+      $('result-qr').onclick = () => openQr(link.shortUrl, link.code);
       result.hidden = true;
       void result.offsetWidth; // re-trigger the entrance animation
       result.hidden = false;

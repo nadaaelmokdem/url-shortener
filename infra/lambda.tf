@@ -22,12 +22,23 @@ locals {
       timeout = 30
       memory  = 256
     }
+    ws = {
+      handler = "handlers/ws.handler"
+      timeout = 5
+      memory  = 128
+    }
   }
+
+  ws_stage = "live"
 
   common_env = {
     LINKS_TABLE               = aws_dynamodb_table.links.name
     CLICKS_TABLE              = aws_dynamodb_table.clicks.name
     RATELIMIT_TABLE           = aws_dynamodb_table.ratelimit.name
+    CONNECTIONS_TABLE         = aws_dynamodb_table.connections.name
+    WS_ENDPOINT               = "https://${aws_apigatewayv2_api.ws.id}.execute-api.${var.region}.amazonaws.com/${local.ws_stage}"
+    USER_POOL_ID              = aws_cognito_user_pool.users.id
+    USER_POOL_CLIENT_ID       = aws_cognito_user_pool_client.web.id
     CLICK_QUEUE_URL           = aws_sqs_queue.clicks.url
     PUBLIC_BASE_URL           = local.public_url
     ORIGIN_SECRET             = random_password.origin_secret.result
