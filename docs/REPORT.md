@@ -43,7 +43,7 @@ Traffic for this kind of service is **spiky and read-heavy**. A link may get no 
 | Network / edge | **Amazon CloudFront** | Single public HTTPS entry point. Routes `/` to S3 (cached), and `/api/*` and `/r/*` to API Gateway (never cached). Applies security headers and injects a secret origin header. |
 | Edge security (optional) | **AWS WAF** | IP rate-based rule and AWS managed common rule set, attached to CloudFront. |
 | Front end | **Amazon S3** | Hosts the static dashboard (HTML/JS/CSS). The bucket is private; only CloudFront can read it through Origin Access Control. |
-| Identity | **Amazon Cognito** | User pool with Hosted UI, email verification, optional TOTP MFA. Issues JWTs via the OAuth 2.0 authorization-code flow with PKCE. |
+| Identity | **Amazon Cognito** | User pool with email verification, password policy and optional TOTP MFA. Our own sign-up/sign-in screens call the Cognito API directly; Cognito issues the JWTs. |
 | API | **Amazon API Gateway (HTTP API)** | Routes, JWT authorizer, stage and route throttling, access logs. |
 | Compute | **AWS Lambda** (Node.js 22, arm64) | `api` (link management and statistics), `redirect` (hot path), `click-processor` (async analytics). |
 | Messaging | **Amazon SQS** | Buffers click events between the redirect and the processor, with a dead-letter queue. |
@@ -54,7 +54,7 @@ Traffic for this kind of service is **spiky and read-heavy**. A link may get no 
 
 ## 2.2 Request flows
 
-**Create a link.** The user signs in through the Cognito Hosted UI (code flow + PKCE). The SPA calls `POST /api/links` on the CloudFront domain, and CloudFront forwards it to API Gateway with the secret `X-Origin-Verify` header. The JWT authorizer validates the token *before* Lambda runs. The `api` function checks the per-user rate limit, validates the URL and writes the link with a conditional put (`attribute_not_exists(code)`), so codes can never be overwritten.
+**Create a link.** The user signs up or signs in on MicroURL's own screens, which call the Cognito API directly over HTTPS. The SPA calls `POST /api/links` on the CloudFront domain, and CloudFront forwards it to API Gateway with the secret `X-Origin-Verify` header. The JWT authorizer validates the token *before* Lambda runs. The `api` function checks the per-user rate limit, validates the URL and writes the link with a conditional put (`attribute_not_exists(code)`), so codes can never be overwritten.
 
 **Follow a short link (hot path).** `GET /r/{code}` invokes `redirect`. It runs the per-IP rate-limit increment and the link lookup *in parallel*, sends a click event to SQS and returns **302**. A 302 is not cached by browsers, so every click is counted. Nothing else is written on this path.
 
@@ -74,7 +74,7 @@ Traffic for this kind of service is **spiky and read-heavy**. A link may get no 
 
 ## 3.1 Service model: FaaS on top of PaaS/SaaS-style managed services
 
-The application is **Function-as-a-Service (FaaS)** at its core. Our code runs only as AWS Lambda functions, triggered by HTTP requests (via API Gateway) and by queue messages (via SQS). Everything else is a fully managed, **PaaS-style** service that we configure rather than operate: API Gateway, DynamoDB, SQS, CloudFront, S3. Cognito's Hosted UI is effectively **SaaS** identity. The end product, a URL shortener used through a browser, is itself delivered to users as **SaaS**.
+The application is **Function-as-a-Service (FaaS)** at its core. Our code runs only as AWS Lambda functions, triggered by HTTP requests (via API Gateway) and by queue messages (via SQS). Everything else is a fully managed, **PaaS-style** service that we configure rather than operate: API Gateway, DynamoDB, SQS, CloudFront, S3. Cognito is effectively **SaaS** identity: we call its API, we never run an identity server. The end product, a URL shortener used through a browser, is itself delivered to users as **SaaS**.
 
 We deliberately rejected **IaaS** (EC2 virtual machines, possibly behind an Auto Scaling group and load balancer):
 
@@ -106,7 +106,7 @@ Security follows the AWS shared-responsibility model. AWS secures the infrastruc
 ## 4.1 Authentication and authorization
 
 * **Cognito user pool** with email as username, verified email, a password policy (≥10 characters, mixed case, digits), optional TOTP MFA, and `prevent_user_existence_errors` (no user enumeration).
-* The browser app is a **public OAuth client without a secret**, using the **authorization-code flow with PKCE (S256)** and a `state` parameter against CSRF. Access tokens live 60 minutes; refresh tokens live 7 days and can be revoked.
+* The browser app is a **public Cognito client without a secret**. Sign-up, email verification (6-digit code), sign-in and password reset all happen on our own screens, which call the Cognito API directly over TLS (`USER_PASSWORD_AUTH`). The password never touches our backend. Cognito enforces the password policy, which the UI mirrors with a live checklist. Access tokens live 60 minutes; refresh tokens live 7 days and are revoked on sign-out. "Keep me signed in" decides whether tokens go to `localStorage` or only `sessionStorage`.
 * **API Gateway JWT authorizer** validates every management request (signature against Cognito's JWKS, issuer, `client_id`, expiry) *before* our code runs. Invalid requests never reach Lambda.
 * **Object-level authorization:** every read or delete checks `owner == sub`. Other users' links return 404 rather than 403, so codes cannot be probed. Deletes use a DynamoDB condition expression so the check is atomic.
 
@@ -292,7 +292,7 @@ Assumed workload: **1,000,000 redirects/month** (~0.4 req/s average, spikes to h
 |--------------|--------------------------------------------------------|----------------------|-------|
 | *[Name 1 (ID)]* | *e.g. Terraform: networking, CloudFront, S3, WAF; cost estimate* | *[links]* | *[25 %]* |
 | *[Name 2 (ID)]* | *e.g. Lambda back end: API, redirect, rate limiter; unit tests* | *[links]* | *[25 %]* |
-| *[Name 3 (ID)]* | *e.g. Front-end dashboard, Cognito/PKCE login, analytics charts* | *[links]* | *[25 %]* |
+| *[Name 3 (ID)]* | *e.g. Front-end dashboard, sign-up/sign-in UX, analytics charts* | *[links]* | *[25 %]* |
 | *[Name 4 (ID)]* | *e.g. Monitoring dashboard and alarms, k6 load test, CI/CD pipeline, report* | *[links]* | *[25 %]* |
 
 # References
@@ -300,4 +300,3 @@ Assumed workload: **1,000,000 redirects/month** (~0.4 req/s average, spikes to h
 * AWS pricing pages for Lambda, API Gateway, DynamoDB, SQS, CloudFront, CloudWatch, KMS and Cognito (accessed *[date]*).
 * AWS Pricing Calculator estimate: *[shareable link]*
 * AWS Well-Architected Framework, Serverless Applications Lens.
-* RFC 7636: Proof Key for Code Exchange (PKCE).

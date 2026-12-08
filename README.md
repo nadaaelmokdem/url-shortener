@@ -8,7 +8,7 @@ A URL shortener that runs fully serverless on AWS. It includes per-click analyti
 |---|---|
 | Public URL | CloudFront distribution `https://<id>.cloudfront.net` (output `app_url`) |
 | ≥ 3 cloud services | **Compute:** Lambda (FaaS) · **Database:** DynamoDB · **Storage:** S3 · plus API Gateway, CloudFront (CDN), SQS (queue), Cognito, KMS, CloudWatch, SNS, X-Ray, optional WAF |
-| Authentication | Cognito user pool + Hosted UI (OAuth2 code flow + PKCE, optional MFA). API Gateway JWT authorizer validates tokens |
+| Authentication | Cognito user pool with custom in-app sign-up / verify / sign-in / reset screens (Cognito API over TLS, optional MFA). API Gateway JWT authorizer validates tokens |
 | Encryption in transit | HTTPS only (CloudFront redirects HTTP to HTTPS, TLS ≥ 1.2, API origin `https-only`, S3 bucket denies non-TLS) |
 | Encryption at rest | Customer-managed KMS key (with rotation) for DynamoDB, Lambda env vars and SNS. SSE for SQS and S3 |
 | Least privilege IAM | One role per Lambda, scoped to specific tables, indexes and queues. KMS only `ViaService`. Deploy role restricted to one repo and branch via OIDC |

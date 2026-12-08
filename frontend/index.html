@@ -14,62 +14,168 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
-<body>
-  <header class="nav">
-    <a class="logo" href="/">MicroURL<span class="dot">.</span></a>
+<body class="is-loading">
+  <header class="nav" id="nav">
+    <a class="logo" href="/" id="logo">MicroURL<span class="dot">.</span></a>
     <nav class="nav-right">
       <span id="user-email" class="muted small"></span>
       <button id="login-btn" class="link-btn">Sign in</button>
+      <button id="signup-btn" class="btn btn-sm">Get started</button>
       <button id="logout-btn" class="link-btn" hidden>Sign out</button>
     </nav>
   </header>
 
   <main>
-    <!-- Signed out -->
-    <section id="welcome" class="hero">
-      <p class="eyebrow">URL shortener · click analytics</p>
-      <h1>Make long links<br>short<span class="dot">.</span></h1>
-      <p class="lead">Shorten any link, share it anywhere, and see exactly who clicks it: when, from where, and on what device.</p>
-      <div class="hero-actions">
-        <button class="btn" onclick="login()">Get started — it's free</button>
-        <button class="btn ghost" onclick="login()">Sign in</button>
+    <!-- ============ Signed out: landing ============ -->
+    <section id="welcome" class="view hero">
+      <p class="eyebrow anim" style="--d:0">URL shortener · click analytics</p>
+      <h1 class="hero-title" aria-label="Make long links short.">
+        <span class="w" style="--i:0">Make</span> <span class="w" style="--i:1">long</span> <span class="w" style="--i:2">links</span><br>
+        <span class="w" style="--i:3">short</span><span class="dot pop">.</span>
+      </h1>
+      <p class="lead anim" style="--d:5">Shorten any link, share it anywhere, and see exactly who clicks it: when, from where, and on what device.</p>
+      <div class="hero-actions anim" style="--d:6">
+        <button class="btn" data-auth="signup">Get started — it's free <span class="arrow" aria-hidden="true">→</span></button>
+        <button class="btn ghost" data-auth="signin">Sign in</button>
       </div>
+
+      <div class="demo anim" style="--d:7" aria-hidden="true">
+        <div class="demo-long">https://shop.example.com/collections/spring-2026?utm_source=linkedin&amp;utm_medium=post</div>
+        <div class="demo-arrow">↓</div>
+        <div class="demo-short">micro.url/<span class="typed" id="typed"></span><span class="caret"></span></div>
+      </div>
+
       <ul class="features">
-        <li><strong>Fast</strong><span>Redirects served from the edge in milliseconds.</span></li>
-        <li><strong>Insightful</strong><span>Clicks over time, countries, referrers and devices.</span></li>
-        <li><strong>Private</strong><span>Visitor IPs are never stored. Your links are yours only.</span></li>
+        <li class="reveal" style="--d:0"><span class="f-num">01</span><strong>Fast</strong><span>Redirects served from the edge in milliseconds.</span></li>
+        <li class="reveal" style="--d:1"><span class="f-num">02</span><strong>Insightful</strong><span>Clicks over time, countries, referrers and devices.</span></li>
+        <li class="reveal" style="--d:2"><span class="f-num">03</span><strong>Private</strong><span>Visitor IPs are never stored. Your links are yours only.</span></li>
       </ul>
     </section>
 
-    <!-- Signed in -->
-    <section id="app" hidden>
-      <form id="create-form" class="create">
-        <h1 class="h-app">Make long links short<span class="dot">.</span></h1>
-        <div class="url-row">
-          <input id="url" type="url" placeholder="Paste a long link…" required maxlength="2048" autocomplete="off" aria-label="Long URL">
-          <button class="btn" type="submit">Shorten <span aria-hidden="true">→</span></button>
+    <!-- ============ Auth: sign in / sign up / verify / reset ============ -->
+    <section id="auth" class="view auth" hidden>
+      <div class="auth-side">
+        <button class="link-btn back" id="auth-back">← Back</button>
+        <h1 class="auth-title" id="auth-title">Welcome <span class="nowrap">back<span class="dot">.</span></span></h1>
+        <p class="lead" id="auth-sub">Sign in to manage your links and see their analytics.</p>
+      </div>
+
+      <div class="auth-card">
+        <div class="tabs" role="tablist" id="auth-tabs">
+          <button role="tab" data-mode="signin" aria-selected="true">Sign in</button>
+          <button role="tab" data-mode="signup" aria-selected="false">Create account</button>
+          <span class="tab-ink" aria-hidden="true"></span>
         </div>
-        <details>
+
+        <!-- Sign in -->
+        <form id="f-signin" class="auth-form" data-mode="signin" novalidate>
+          <div class="field"><input id="si-email" type="email" placeholder=" " autocomplete="email" required><label for="si-email">Email</label></div>
+          <div class="field"><input id="si-pass" type="password" placeholder=" " autocomplete="current-password" required><label for="si-pass">Password</label>
+            <button type="button" class="eye" aria-label="Show password" data-eye="si-pass"></button></div>
+          <div class="row-between">
+            <label class="check"><input type="checkbox" id="si-remember" checked><span>Keep me signed in</span></label>
+            <button type="button" class="link-btn small" data-mode-go="forgot">Forgot password?</button>
+          </div>
+          <p class="form-error" role="alert"></p>
+          <button class="btn wide" type="submit"><span class="label">Sign in</span></button>
+          <p class="switch muted small">New to MicroURL? <button type="button" class="link-btn small" data-mode-go="signup">Create an account</button></p>
+        </form>
+
+        <!-- Sign up -->
+        <form id="f-signup" class="auth-form" data-mode="signup" novalidate hidden>
+          <div class="field"><input id="su-name" type="text" placeholder=" " autocomplete="name" maxlength="60"><label for="su-name">Name <span class="opt">(optional)</span></label></div>
+          <div class="field"><input id="su-email" type="email" placeholder=" " autocomplete="email" required><label for="su-email">Email</label></div>
+          <div class="field"><input id="su-pass" type="password" placeholder=" " autocomplete="new-password" required><label for="su-pass">Password</label>
+            <button type="button" class="eye" aria-label="Show password" data-eye="su-pass"></button></div>
+          <div class="strength" aria-hidden="true"><span></span></div>
+          <ul class="rules" data-for="su-pass">
+            <li data-rule="len">10+ characters</li><li data-rule="upper">Uppercase letter</li>
+            <li data-rule="lower">Lowercase letter</li><li data-rule="num">Number</li>
+          </ul>
+          <p class="form-error" role="alert"></p>
+          <button class="btn wide" type="submit"><span class="label">Create account</span></button>
+          <p class="switch muted small">Already have an account? <button type="button" class="link-btn small" data-mode-go="signin">Sign in</button></p>
+        </form>
+
+        <!-- Verify email -->
+        <form id="f-verify" class="auth-form" data-mode="verify" novalidate hidden>
+          <div class="mail-icon" aria-hidden="true"><span></span></div>
+          <p class="muted">We sent a 6-digit code to <strong id="verify-email"></strong>.</p>
+          <div class="code" data-code="verify"></div>
+          <p class="form-error" role="alert"></p>
+          <button class="btn wide" type="submit"><span class="label">Verify &amp; continue</span></button>
+          <p class="switch muted small">Didn't get it? <button type="button" class="link-btn small" id="resend">Resend code</button>
+            · <button type="button" class="link-btn small" data-mode-go="signup">Change email</button></p>
+        </form>
+
+        <!-- Forgot password -->
+        <form id="f-forgot" class="auth-form" data-mode="forgot" novalidate hidden>
+          <div class="field"><input id="fp-email" type="email" placeholder=" " autocomplete="email" required><label for="fp-email">Email</label></div>
+          <p class="form-error" role="alert"></p>
+          <button class="btn wide" type="submit"><span class="label">Send reset code</span></button>
+          <p class="switch muted small"><button type="button" class="link-btn small" data-mode-go="signin">← Back to sign in</button></p>
+        </form>
+
+        <!-- Reset password -->
+        <form id="f-reset" class="auth-form" data-mode="reset" novalidate hidden>
+          <p class="muted">Enter the code we sent to <strong id="reset-email"></strong> and choose a new password.</p>
+          <div class="code" data-code="reset"></div>
+          <div class="field"><input id="rp-pass" type="password" placeholder=" " autocomplete="new-password" required><label for="rp-pass">New password</label>
+            <button type="button" class="eye" aria-label="Show password" data-eye="rp-pass"></button></div>
+          <div class="strength" aria-hidden="true"><span></span></div>
+          <ul class="rules" data-for="rp-pass">
+            <li data-rule="len">10+ characters</li><li data-rule="upper">Uppercase letter</li>
+            <li data-rule="lower">Lowercase letter</li><li data-rule="num">Number</li>
+          </ul>
+          <p class="form-error" role="alert"></p>
+          <button class="btn wide" type="submit"><span class="label">Reset password</span></button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ============ Signed in: dashboard ============ -->
+    <section id="app" class="view" hidden>
+      <form id="create-form" class="create" novalidate>
+        <p class="eyebrow anim" style="--d:0" id="greeting">Dashboard</p>
+        <h1 class="h-app anim" style="--d:1">Make long links short<span class="dot">.</span></h1>
+        <div class="url-row anim" style="--d:2">
+          <div class="url-field">
+            <input id="url" type="url" placeholder="Paste a long link…" required maxlength="2048" autocomplete="off" aria-label="Long URL">
+          </div>
+          <button class="btn" type="submit"><span class="label">Shorten <span class="arrow" aria-hidden="true">→</span></span></button>
+        </div>
+        <details class="anim" style="--d:3">
           <summary>More options</summary>
           <div class="options">
-            <label>Custom alias<input id="alias" pattern="[A-Za-z0-9_-]{3,32}" placeholder="spring-sale"></label>
-            <label>Title<input id="title" maxlength="120" placeholder="Campaign name"></label>
-            <label>Expires<input id="expires" type="date"></label>
+            <div class="field"><input id="alias" pattern="[A-Za-z0-9_-]{3,32}" placeholder=" "><label for="alias">Custom alias</label></div>
+            <div class="field"><input id="title" maxlength="120" placeholder=" "><label for="title">Title</label></div>
+            <div class="field"><input id="expires" type="date" placeholder=" " class="has-value"><label for="expires">Expires</label></div>
           </div>
         </details>
         <p id="create-msg" class="msg" role="status"></p>
+
+        <div id="result" class="result" hidden>
+          <div>
+            <div class="result-label">Your short link is ready</div>
+            <a id="result-link" class="result-link" target="_blank" rel="noopener"></a>
+          </div>
+          <button type="button" class="btn ghost" id="result-copy">Copy</button>
+        </div>
       </form>
 
-      <section class="block">
+      <section class="block reveal">
         <div class="block-head">
-          <h2>Your links</h2>
-          <button class="link-btn" id="refresh">Refresh</button>
+          <h2>Your links <span class="count muted" id="link-count"></span></h2>
+          <button class="link-btn" id="refresh"><span class="refresh-icon" aria-hidden="true">↻</span> Refresh</button>
         </div>
         <table class="links">
           <thead><tr><th>Short link</th><th>Destination</th><th class="num">Clicks</th><th>Created</th><th></th></tr></thead>
           <tbody id="links"></tbody>
         </table>
-        <p id="empty" class="muted empty" hidden>No links yet. Paste one above to get started.</p>
+        <div id="empty" class="empty" hidden>
+          <div class="empty-mark" aria-hidden="true">↗</div>
+          <p><strong>No links yet.</strong><br><span class="muted">Paste a long link above and it will show up here.</span></p>
+        </div>
       </section>
 
       <section id="stats" class="block" hidden>
@@ -82,21 +188,23 @@
           </select>
         </div>
         <div class="kpis">
-          <div><div class="kpi-v" id="k-total">–</div><div class="kpi-l">Total clicks</div></div>
-          <div><div class="kpi-v" id="k-window">–</div><div class="kpi-l">In range</div></div>
-          <div><div class="kpi-v" id="k-unique">–</div><div class="kpi-l">Unique visitors</div></div>
-          <div><div class="kpi-v" id="k-bots">–</div><div class="kpi-l">Bots</div></div>
+          <div class="reveal" style="--d:0"><div class="kpi-v" id="k-total">–</div><div class="kpi-l">Total clicks</div></div>
+          <div class="reveal" style="--d:1"><div class="kpi-v" id="k-window">–</div><div class="kpi-l">In range</div></div>
+          <div class="reveal" style="--d:2"><div class="kpi-v" id="k-unique">–</div><div class="kpi-l">Unique visitors</div></div>
+          <div class="reveal" style="--d:3"><div class="kpi-v" id="k-bots">–</div><div class="kpi-l">Bots</div></div>
         </div>
-        <div class="chart-wide"><canvas id="c-time" aria-label="Clicks per day"></canvas></div>
+        <div class="chart-wide reveal"><canvas id="c-time" aria-label="Clicks per day"></canvas></div>
         <div class="grid">
-          <div><h3>Countries</h3><canvas id="c-country"></canvas></div>
-          <div><h3>Referrers</h3><canvas id="c-ref"></canvas></div>
-          <div><h3>Devices</h3><canvas id="c-device"></canvas></div>
-          <div><h3>Browsers</h3><canvas id="c-browser"></canvas></div>
+          <div class="reveal" style="--d:0"><h3>Countries</h3><canvas id="c-country"></canvas></div>
+          <div class="reveal" style="--d:1"><h3>Referrers</h3><canvas id="c-ref"></canvas></div>
+          <div class="reveal" style="--d:0"><h3>Devices</h3><canvas id="c-device"></canvas></div>
+          <div class="reveal" style="--d:1"><h3>Browsers</h3><canvas id="c-browser"></canvas></div>
         </div>
       </section>
     </section>
   </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <footer>
     <span>MicroURL<span class="dot">.</span></span>

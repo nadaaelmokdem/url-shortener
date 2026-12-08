@@ -1,110 +1,180 @@
-/* global Chart, APP_CONFIG */
+/* global Chart */
 'use strict';
 
 const cfg = window.APP_CONFIG;
 const $ = (id) => document.getElementById(id);
-const AUTH = `https://${cfg.cognitoDomain}`;
-const REDIRECT_URI = `${location.origin}/`;
+const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const charts = {};
 let currentCode = null;
 
-// ---------- Auth: Cognito Hosted UI, authorization code flow + PKCE (no client secret in the browser) ----------
-const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const randomString = (n = 64) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+/* =====================================================================
+ * Token storage — session only, or "keep me signed in" (localStorage).
+ * ===================================================================== */
+const tokens = {
+  get() {
+    for (const s of [sessionStorage, localStorage]) {
+      try { const t = JSON.parse(s.getItem('tokens') || 'null'); if (t) return t; } catch { /* storage blocked */ }
+    }
+    return null;
+  },
+  set(t) {
+    try { (t.remember ? localStorage : sessionStorage).setItem('tokens', JSON.stringify(t)); } catch { /* ignore */ }
+  },
+  clear() {
+    try { sessionStorage.removeItem('tokens'); localStorage.removeItem('tokens'); } catch { /* ignore */ }
+  },
+};
 
-async function login() {
-  const verifier = randomString();
-  const state = randomString(16);
-  sessionStorage.setItem('pkce_verifier', verifier);
-  sessionStorage.setItem('pkce_state', state);
-  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-  const p = new URLSearchParams({
-    response_type: 'code', client_id: cfg.clientId, redirect_uri: REDIRECT_URI,
-    scope: 'openid email profile', state, code_challenge: challenge, code_challenge_method: 'S256',
-  });
-  location.assign(`${AUTH}/oauth2/authorize?${p}`);
-}
-window.login = login;
-
-function logout() {
-  sessionStorage.removeItem('tokens');
-  const p = new URLSearchParams({ client_id: cfg.clientId, logout_uri: REDIRECT_URI });
-  location.assign(`${AUTH}/logout?${p}`);
-}
-
-async function tokenRequest(params) {
-  const r = await fetch(`${AUTH}/oauth2/token`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: cfg.clientId, ...params }),
-  });
-  if (!r.ok) throw new Error(`token endpoint ${r.status}`);
-  const t = await r.json();
-  return { ...t, expires_at: Date.now() + (t.expires_in - 60) * 1000 };
+/* =====================================================================
+ * Cognito user pool API, called directly over HTTPS (no SDK needed).
+ * ===================================================================== */
+class AuthError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
 }
 
-async function handleCallback() {
-  const q = new URLSearchParams(location.search);
-  if (!q.has('code')) return;
-  const expected = sessionStorage.getItem('pkce_state');
-  history.replaceState({}, '', '/');
-  if (q.get('state') !== expected) throw new Error('state mismatch');
-  const tokens = await tokenRequest({
-    grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT_URI,
-    code_verifier: sessionStorage.getItem('pkce_verifier'),
+const FRIENDLY = {
+  UsernameExistsException: 'An account with this email already exists. Try signing in instead.',
+  InvalidPasswordException: "That password doesn't meet the requirements below.",
+  CodeMismatchException: "That code isn't right. Check the email and try again.",
+  ExpiredCodeException: 'This code has expired. Request a new one.',
+  UserNotFoundException: 'Incorrect email or password.',
+  LimitExceededException: 'Too many attempts. Please wait a few minutes and try again.',
+  TooManyRequestsException: 'Too many attempts. Please wait a few minutes and try again.',
+  TooManyFailedAttemptsException: 'Too many attempts. Please wait a few minutes and try again.',
+  UserNotConfirmedException: 'Please verify your email first.',
+};
+
+function friendly(code, message = '') {
+  if (code === 'NotAuthorizedException') {
+    if (/attempts exceeded/i.test(message)) return FRIENDLY.LimitExceededException;
+    if (/disabled/i.test(message)) return 'This account has been disabled.';
+    if (/refresh token/i.test(message)) return 'Your session has expired. Please sign in again.';
+    return 'Incorrect email or password.';
+  }
+  if (code === 'InvalidParameterException' && /email|username/i.test(message)) return 'Please enter a valid email address.';
+  return FRIENDLY[code] || message || 'Something went wrong. Please try again.';
+}
+
+async function cognito(action, body) {
+  let r;
+  try {
+    r = await fetch(`https://cognito-idp.${cfg.region}.amazonaws.com/`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-amz-json-1.1',
+        'x-amz-target': `AWSCognitoIdentityProviderService.${action}`,
+      },
+      body: JSON.stringify({ ClientId: cfg.clientId, ...body }),
+    });
+  } catch {
+    throw new AuthError('Network', 'Network error. Check your connection and try again.');
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const code = String(data.__type || '').split('#').pop();
+    throw new AuthError(code, friendly(code, data.message));
+  }
+  return data;
+}
+
+function saveAuth(result, remember, previous = {}) {
+  tokens.set({
+    access_token: result.AccessToken,
+    id_token: result.IdToken,
+    refresh_token: result.RefreshToken || previous.refresh_token,
+    expires_at: Date.now() + (result.ExpiresIn - 60) * 1000,
+    remember,
   });
-  sessionStorage.removeItem('pkce_verifier');
-  sessionStorage.setItem('tokens', JSON.stringify(tokens));
+}
+
+async function signIn(email, password, remember) {
+  const r = await cognito('InitiateAuth', {
+    AuthFlow: 'USER_PASSWORD_AUTH',
+    AuthParameters: { USERNAME: email, PASSWORD: password },
+  });
+  if (r.ChallengeName) {
+    throw new AuthError('Challenge', 'This account needs an extra sign-in step (e.g. MFA) that this app does not support yet.');
+  }
+  saveAuth(r.AuthenticationResult, remember);
 }
 
 async function accessToken() {
-  let t = JSON.parse(sessionStorage.getItem('tokens') || 'null');
+  const t = tokens.get();
   if (!t) return null;
-  if (Date.now() > t.expires_at) {
-    if (!t.refresh_token) { sessionStorage.removeItem('tokens'); return null; }
-    const fresh = await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh_token });
-    t = { ...fresh, refresh_token: t.refresh_token };
-    sessionStorage.setItem('tokens', JSON.stringify(t));
+  if (Date.now() < t.expires_at) return t.access_token;
+  if (!t.refresh_token) { tokens.clear(); return null; }
+  try {
+    const r = await cognito('InitiateAuth', { AuthFlow: 'REFRESH_TOKEN_AUTH', AuthParameters: { REFRESH_TOKEN: t.refresh_token } });
+    saveAuth(r.AuthenticationResult, t.remember, t);
+    return tokens.get().access_token;
+  } catch {
+    tokens.clear();
+    return null;
   }
-  return t.access_token;
 }
 
 function idClaims() {
-  const t = JSON.parse(sessionStorage.getItem('tokens') || 'null');
+  const t = tokens.get();
   if (!t?.id_token) return {};
-  try { return JSON.parse(atob(t.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return {}; }
+  try { return JSON.parse(decodeURIComponent(escape(atob(t.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch { return {}; }
 }
 
-// ---------- API ----------
-async function api(path, opts = {}) {
-  const token = await accessToken();
-  if (!token) { showSignedOut(); throw new Error('Not signed in'); }
-  const r = await fetch(`${cfg.apiBase}${path}`, {
-    ...opts,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(opts.headers || {}) },
-  });
-  if (r.status === 401) { sessionStorage.removeItem('tokens'); showSignedOut(); throw new Error('Session expired'); }
-  if (r.status === 204) return null;
-  const body = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const msg = body.error || `Request failed (${r.status})`;
-    throw new Error(r.status === 429 ? `${msg} (retry in ${r.headers.get('retry-after') || 60}s)` : msg);
+async function logout() {
+  const t = tokens.get();
+  tokens.clear();
+  if (t?.refresh_token) cognito('RevokeToken', { Token: t.refresh_token }).catch(() => {});
+  history.pushState(null, '', '/');
+  route();
+  toast('Signed out', 'ok');
+}
+
+/* =====================================================================
+ * Small UI helpers: toasts, button loading, count-up, scroll reveal.
+ * ===================================================================== */
+function toast(text, kind = '') {
+  const t = Object.assign(document.createElement('div'), { className: `toast ${kind}`, textContent: text });
+  const box = $('toasts');
+  while (box.children.length >= 2) box.firstElementChild.remove(); // show at most two at once
+  box.append(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 350); }, 2800);
+}
+
+async function withLoading(btn, fn) {
+  btn.classList.add('loading'); btn.disabled = true;
+  try { return await fn(); } finally { btn.classList.remove('loading'); btn.disabled = false; }
+}
+
+function replay(el, cls) {
+  el.classList.remove(cls);
+  void el.offsetWidth; // restart the CSS animation
+  el.classList.add(cls);
+}
+
+function countUp(el, to, suffix = '') {
+  if (REDUCED || to < 10) { el.textContent = to.toLocaleString() + suffix; return; }
+  const start = performance.now(); const dur = 900;
+  const step = (now) => {
+    const p = Math.min(1, (now - start) / dur);
+    const eased = 1 - (1 - p) ** 3;
+    el.textContent = Math.round(to * eased).toLocaleString() + (p === 1 ? suffix : '');
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+const revealer = 'IntersectionObserver' in window
+  ? new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); revealer.unobserve(e.target); }
+  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' })
+  : null;
+
+function observeReveals(root = document, reset = false) {
+  for (const el of qsa('.reveal', root)) {
+    if (reset) el.classList.remove('in');
+    if (revealer) revealer.observe(el); else el.classList.add('in');
   }
-  return body;
 }
-
-// ---------- UI ----------
-function showSignedOut() {
-  $('welcome').hidden = false; $('app').hidden = true;
-  $('login-btn').hidden = false; $('logout-btn').hidden = true; $('user-email').textContent = '';
-}
-function showSignedIn() {
-  $('welcome').hidden = true; $('app').hidden = false;
-  $('login-btn').hidden = true; $('logout-btn').hidden = false;
-  $('user-email').textContent = idClaims().email || '';
-}
-
-function setMsg(text, kind = '') { const m = $('create-msg'); m.textContent = text; m.className = `msg ${kind}`; }
 
 function el(tag, props = {}, ...children) {
   const e = Object.assign(document.createElement(tag), props);
@@ -112,46 +182,456 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 
-async function loadLinks() {
-  const { items } = await api('/api/links?limit=100');
-  const tbody = $('links');
-  tbody.replaceChildren();
-  $('empty').hidden = items.length > 0;
-  for (const l of items) {
-    const copy = el('button', { className: 'link-btn', textContent: 'Copy', onclick: async () => {
-      await navigator.clipboard.writeText(l.shortUrl); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1200);
-    } });
-    const stats = el('button', { className: 'link-btn', textContent: 'Stats', onclick: () => showStats(l.code) });
-    const del = el('button', { className: 'link-btn danger', textContent: 'Delete', onclick: async () => {
-      if (!confirm(`Delete ${l.shortUrl}?`)) return;
-      await api(`/api/links/${encodeURIComponent(l.code)}`, { method: 'DELETE' });
-      if (currentCode === l.code) $('stats').hidden = true;
-      loadLinks();
-    } });
-    tbody.append(el('tr', {},
-      el('td', {}, el('a', { href: l.shortUrl, target: '_blank', rel: 'noopener', textContent: `/r/${l.code}` })),
-      el('td', { className: 'dest', title: l.url, textContent: l.title ? `${l.title} — ${l.url}` : l.url }),
-      el('td', { className: 'num', textContent: l.clicks.toLocaleString() }),
-      el('td', { textContent: new Date(l.createdAt).toLocaleDateString() }),
-      el('td', { className: 'actions' }, copy, stats, del),
-    ));
+/* =====================================================================
+ * Views & routing: landing ↔ auth ↔ dashboard, with transitions.
+ * ===================================================================== */
+const VIEWS = ['welcome', 'auth', 'app'];
+let currentView = null;
+
+function show(view) {
+  const signedIn = Boolean(tokens.get());
+  $('login-btn').hidden = signedIn || view === 'auth';
+  $('signup-btn').hidden = signedIn || view === 'auth';
+  $('logout-btn').hidden = !signedIn;
+  $('user-email').textContent = signedIn ? (idClaims().email || '') : '';
+  if (view === currentView) return;
+  for (const v of VIEWS) $(v).hidden = v !== view;
+  const node = $(view);
+  replay(node, 'entering');
+  node.addEventListener('animationend', () => node.classList.remove('entering'), { once: true });
+  window.scrollTo({ top: 0, behavior: currentView ? 'instant' : 'auto' });
+  currentView = view;
+  if (view === 'welcome') startTyping(); else stopTyping();
+}
+
+async function route() {
+  const hash = location.hash.slice(1);
+  const signedIn = Boolean(await accessToken().catch(() => null));
+  if (signedIn) {
+    if (hash) history.replaceState(null, '', '/');
+    return enterApp();
+  }
+  if (['signin', 'signup', 'forgot'].includes(hash)) {
+    show('auth');
+    setMode(hash);
+  } else {
+    show('welcome');
   }
 }
 
-// Minimal palette: one accent, then greys.
+function openAuth(mode) {
+  if (location.hash.slice(1) === mode) route(); else location.hash = mode;
+}
+
+/* =====================================================================
+ * Auth screens
+ * ===================================================================== */
+const MODES = {
+  signin: ['Welcome back', 'Sign in to manage your links and see their analytics.'],
+  signup: ['Create your account', 'It takes less than a minute: just an email and a password.'],
+  verify: ['Check your inbox', 'Enter the 6-digit code we emailed you to activate your account.'],
+  forgot: ['Forgot your password?', "No problem. Enter your email and we'll send you a reset code."],
+  reset: ['Choose a new password', 'Enter the code from your email and pick a new password.'],
+};
+const pending = { email: '', password: '', remember: true }; // in memory only, never stored
+let mode = null;
+let resendTimer = null;
+
+function setMode(next) {
+  const [title, sub] = MODES[next];
+  const titleEl = $('auth-title');
+  // keep the last word and the accent dot together so the dot never wraps alone
+  const words = title.split(' ');
+  const last = words.pop();
+  const tail = el('span', { className: 'nowrap', textContent: /[?!]$/.test(last) ? last : '' });
+  if (!tail.textContent) tail.append(last, el('span', { className: 'dot', textContent: '.' }));
+  titleEl.replaceChildren(words.length ? words.join(' ') + ' ' : '', tail);
+  $('auth-sub').textContent = sub;
+  if (mode !== next) replay(titleEl, 'swap');
+
+  const tabs = $('auth-tabs');
+  tabs.classList.toggle('hidden-tabs', !['signin', 'signup'].includes(next));
+  for (const b of qsa('[role=tab]', tabs)) b.setAttribute('aria-selected', String(b.dataset.mode === next));
+  moveInk();
+
+  for (const f of qsa('.auth-form')) {
+    const on = f.dataset.mode === next;
+    f.hidden = !on;
+    if (on && mode !== next) replay(f, 'entering');
+    if (on) f.querySelector('.form-error').textContent = '';
+  }
+  mode = next;
+
+  // carry the email between screens
+  const email = pending.email || $('si-email').value || $('su-email').value;
+  if (next === 'signin' && email && !$('si-email').value) $('si-email').value = email;
+  if (next === 'forgot' && email) $('fp-email').value = email;
+  if (next === 'verify') { $('verify-email').textContent = pending.email; startResendCooldown(); }
+  if (next === 'reset') $('reset-email').textContent = pending.email;
+
+  const first = qsa(`.auth-form[data-mode="${next}"] input`).find((i) => !i.value && i.type !== 'checkbox');
+  setTimeout(() => first?.focus({ preventScroll: true }), REDUCED ? 0 : 250);
+}
+
+function moveInk() {
+  const sel = qsa('#auth-tabs [role=tab]').find((b) => b.getAttribute('aria-selected') === 'true');
+  const ink = document.querySelector('.tab-ink');
+  if (!sel || !ink) return;
+  ink.style.left = `${sel.offsetLeft}px`;
+  ink.style.width = `${sel.offsetWidth}px`;
+}
+
+function formError(form, msg) {
+  form.querySelector('.form-error').textContent = msg;
+  if (msg) replay(form, 'shake');
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function checkEmail(input) {
+  const ok = EMAIL_RE.test(input.value.trim());
+  input.closest('.field').classList.toggle('invalid', !ok);
+  return ok;
+}
+
+function passwordRules(pw) {
+  return { len: pw.length >= 10, upper: /[A-Z]/.test(pw), lower: /[a-z]/.test(pw), num: /\d/.test(pw) };
+}
+
+function bindPasswordMeter(inputId) {
+  const input = $(inputId);
+  const form = input.closest('form');
+  const bar = form.querySelector('.strength span');
+  const items = qsa(`.rules[data-for="${inputId}"] li`);
+  input.addEventListener('input', () => {
+    const r = passwordRules(input.value);
+    const score = Object.values(r).filter(Boolean).length + (input.value.length >= 14 ? 1 : 0);
+    for (const li of items) li.classList.toggle('ok', r[li.dataset.rule]);
+    bar.style.width = `${Math.min(100, score * 20)}%`;
+    bar.style.background = ['var(--danger)', 'var(--danger)', '#f59e0b', '#f59e0b', 'var(--accent)', 'var(--ok)'][score];
+  });
+}
+
+function passwordOk(inputId) {
+  return Object.values(passwordRules($(inputId).value)).every(Boolean);
+}
+
+function buildCode(container) {
+  container.replaceChildren();
+  const boxes = Array.from({ length: 6 }, (_, i) => el('input', {
+    inputMode: 'numeric', autocomplete: i === 0 ? 'one-time-code' : 'off', maxLength: 1, ariaLabel: `Digit ${i + 1}`,
+  }));
+  boxes.forEach((b, i) => {
+    b.addEventListener('input', () => {
+      b.value = b.value.replace(/\D/g, '').slice(-1);
+      b.classList.toggle('filled', Boolean(b.value));
+      if (b.value && boxes[i + 1]) boxes[i + 1].focus();
+      if (boxes.every((x) => x.value)) container.closest('form').requestSubmit();
+    });
+    b.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !b.value && boxes[i - 1]) { boxes[i - 1].focus(); boxes[i - 1].value = ''; boxes[i - 1].classList.remove('filled'); }
+      if (e.key === 'ArrowLeft' && boxes[i - 1]) boxes[i - 1].focus();
+      if (e.key === 'ArrowRight' && boxes[i + 1]) boxes[i + 1].focus();
+    });
+    b.addEventListener('paste', (e) => {
+      const digits = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+      if (!digits) return;
+      e.preventDefault();
+      boxes.forEach((x, k) => { x.value = digits[k] || ''; x.classList.toggle('filled', Boolean(x.value)); });
+      (boxes[digits.length] || boxes[5]).focus();
+      if (digits.length === 6) container.closest('form').requestSubmit();
+    });
+  });
+  container.append(...boxes);
+}
+const codeValue = (name) => qsa(`[data-code="${name}"] input`).map((i) => i.value).join('');
+const clearCode = (name) => { for (const i of qsa(`[data-code="${name}"] input`)) { i.value = ''; i.classList.remove('filled'); } };
+
+function startResendCooldown(seconds = 30) {
+  const btn = $('resend');
+  clearInterval(resendTimer);
+  let left = seconds;
+  btn.disabled = true;
+  btn.textContent = `Resend in ${left}s`;
+  resendTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) { clearInterval(resendTimer); btn.disabled = false; btn.textContent = 'Resend code'; return; }
+    btn.textContent = `Resend in ${left}s`;
+  }, 1000);
+}
+
+async function afterSignIn(message) {
+  pending.password = '';
+  history.replaceState(null, '', '/');
+  await enterApp();
+  toast(message, 'ok');
+}
+
+function wireAuth() {
+  // Sign in
+  $('f-signin').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const email = $('si-email').value.trim().toLowerCase();
+    const password = $('si-pass').value;
+    if (!checkEmail($('si-email'))) return formError(form, 'Please enter a valid email address.');
+    if (!password) return formError(form, 'Please enter your password.');
+    formError(form, '');
+    withLoading(form.querySelector('[type=submit]'), async () => {
+      try {
+        await signIn(email, password, $('si-remember').checked);
+        const name = idClaims().name;
+        await afterSignIn(name ? `Welcome back, ${name.split(' ')[0]}!` : 'Welcome back!');
+      } catch (err) {
+        if (err.code === 'UserNotConfirmedException') {
+          Object.assign(pending, { email, password, remember: $('si-remember').checked });
+          await cognito('ResendConfirmationCode', { Username: email }).catch(() => {});
+          setMode('verify');
+          toast('Verify your email first, we sent you a new code');
+          return;
+        }
+        formError(form, err.message);
+      }
+    });
+  });
+
+  // Sign up
+  $('f-signup').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const email = $('su-email').value.trim().toLowerCase();
+    const password = $('su-pass').value;
+    const name = $('su-name').value.trim();
+    if (!checkEmail($('su-email'))) return formError(form, 'Please enter a valid email address.');
+    if (!passwordOk('su-pass')) return formError(form, 'Your password needs to meet all four requirements.');
+    formError(form, '');
+    withLoading(form.querySelector('[type=submit]'), async () => {
+      try {
+        const attrs = [{ Name: 'email', Value: email }];
+        if (name) attrs.push({ Name: 'name', Value: name });
+        await cognito('SignUp', { Username: email, Password: password, UserAttributes: attrs });
+        Object.assign(pending, { email, password, remember: true });
+        clearCode('verify');
+        setMode('verify');
+        toast('Check your email for a 6-digit code');
+      } catch (err) {
+        formError(form, err.message);
+      }
+    });
+  });
+
+  // Verify email
+  $('f-verify').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const code = codeValue('verify');
+    if (code.length !== 6) return formError(form, 'Enter all 6 digits.');
+    withLoading(form.querySelector('[type=submit]'), async () => {
+      try {
+        await cognito('ConfirmSignUp', { Username: pending.email, ConfirmationCode: code });
+        if (pending.password) {
+          await signIn(pending.email, pending.password, pending.remember);
+          await afterSignIn('Your account is ready. Welcome to MicroURL!');
+        } else {
+          location.hash = 'signin';
+          toast('Email verified. You can sign in now', 'ok');
+        }
+      } catch (err) {
+        clearCode('verify');
+        qsa('[data-code="verify"] input')[0].focus();
+        formError(form, err.message);
+      }
+    });
+  });
+
+  $('resend').addEventListener('click', async () => {
+    try {
+      await cognito('ResendConfirmationCode', { Username: pending.email });
+      toast('New code sent', 'ok');
+      startResendCooldown();
+    } catch (err) { formError($('f-verify'), err.message); }
+  });
+
+  // Forgot password
+  $('f-forgot').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const email = $('fp-email').value.trim().toLowerCase();
+    if (!checkEmail($('fp-email'))) return formError(form, 'Please enter a valid email address.');
+    withLoading(form.querySelector('[type=submit]'), async () => {
+      try {
+        await cognito('ForgotPassword', { Username: email });
+        pending.email = email;
+        clearCode('reset');
+        setMode('reset');
+        toast('If that account exists, a reset code is on its way');
+      } catch (err) { formError(form, err.message); }
+    });
+  });
+
+  // Reset password
+  $('f-reset').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const code = codeValue('reset');
+    if (code.length !== 6) return formError(form, 'Enter the 6-digit code from your email.');
+    if (!passwordOk('rp-pass')) return formError(form, 'Your new password needs to meet all four requirements.');
+    withLoading(form.querySelector('[type=submit]'), async () => {
+      try {
+        await cognito('ConfirmForgotPassword', { Username: pending.email, ConfirmationCode: code, Password: $('rp-pass').value });
+        await signIn(pending.email, $('rp-pass').value, true);
+        await afterSignIn('Password updated. You are signed in');
+      } catch (err) { formError(form, err.message); }
+    });
+  });
+
+  // Tabs, mode links, show/hide password, live validation
+  for (const b of qsa('#auth-tabs [role=tab]')) b.addEventListener('click', () => { location.hash = b.dataset.mode; });
+  for (const b of qsa('[data-mode-go]')) {
+    b.addEventListener('click', () => {
+      const m = b.dataset.modeGo;
+      if (['signin', 'signup', 'forgot'].includes(m)) location.hash = m; else setMode(m);
+    });
+  }
+  for (const b of qsa('[data-eye]')) {
+    b.addEventListener('click', () => {
+      const input = $(b.dataset.eye);
+      const showing = input.type === 'text';
+      input.type = showing ? 'password' : 'text';
+      b.classList.toggle('on', !showing);
+      b.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+      input.focus();
+    });
+  }
+  for (const id of ['si-email', 'su-email', 'fp-email']) {
+    $(id).addEventListener('blur', () => { if ($(id).value) checkEmail($(id)); });
+    $(id).addEventListener('input', () => $(id).closest('.field').classList.remove('invalid'));
+  }
+  bindPasswordMeter('su-pass');
+  bindPasswordMeter('rp-pass');
+  buildCode(document.querySelector('[data-code="verify"]'));
+  buildCode(document.querySelector('[data-code="reset"]'));
+  $('auth-back').addEventListener('click', () => { history.pushState(null, '', '/'); route(); });
+  window.addEventListener('resize', moveInk);
+}
+
+/* =====================================================================
+ * Management API
+ * ===================================================================== */
+async function api(path, opts = {}) {
+  const token = await accessToken();
+  if (!token) { sessionExpired(); throw new Error('Not signed in'); }
+  const r = await fetch(`${cfg.apiBase}${path}`, {
+    ...opts,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (r.status === 401) { sessionExpired(); throw new Error('Session expired'); }
+  if (r.status === 204) return null;
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = body.error || `Request failed (${r.status})`;
+    throw new Error(r.status === 429 ? `${msg} (try again in ${r.headers.get('retry-after') || 60}s)` : msg);
+  }
+  return body;
+}
+
+function sessionExpired() {
+  tokens.clear();
+  toast('Your session expired. Please sign in again', 'err');
+  openAuth('signin');
+}
+
+/* =====================================================================
+ * Dashboard
+ * ===================================================================== */
+async function enterApp() {
+  show('app');
+  const name = idClaims().name;
+  $('greeting').textContent = name ? `Hi, ${name.split(' ')[0]}` : 'Dashboard';
+  observeReveals($('app'));
+  await loadLinks({ skeleton: true }).catch((err) => setMsg(err.message, 'err'));
+}
+
+function setMsg(text, kind = '') {
+  const m = $('create-msg');
+  m.textContent = text;
+  m.className = `msg ${kind}`;
+}
+
+function skeleton() {
+  $('links').replaceChildren(...Array.from({ length: 3 }, () => el('tr', { className: 'skeleton' },
+    ...[90, 260, 40, 70, 120].map((w) => el('td', {}, el('div', { className: 'bar', style: `width:${w}px;max-width:100%` }))))));
+}
+
+async function copyLink(url, btn) {
+  try {
+    await navigator.clipboard.writeText(url);
+    if (btn) { btn.textContent = 'Copied ✓'; replay(btn, 'flash'); setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('flash'); }, 1400); }
+    toast('Link copied to clipboard', 'ok');
+  } catch {
+    toast('Could not copy. Select the link and copy it manually', 'err');
+  }
+}
+
+function linkRow(l, i, highlight) {
+  const tr = el('tr', { className: l.code === highlight ? 'new' : '', style: `--i:${i}` });
+  const actions = el('td', { className: 'actions' });
+  const renderActions = () => {
+    const copy = el('button', { className: 'link-btn', textContent: 'Copy', onclick: () => copyLink(l.shortUrl, copy) });
+    const stats = el('button', { className: 'link-btn', textContent: 'Stats', onclick: () => showStats(l.code) });
+    const del = el('button', { className: 'link-btn danger', textContent: 'Delete', onclick: askDelete });
+    actions.replaceChildren(copy, stats, del);
+  };
+  const askDelete = () => {
+    const yes = el('button', { className: 'link-btn danger', textContent: 'Yes, delete', onclick: doDelete });
+    const no = el('button', { className: 'link-btn', textContent: 'Cancel', onclick: renderActions });
+    actions.replaceChildren(el('span', { className: 'confirm', textContent: 'Delete this link?' }), yes, no);
+  };
+  const doDelete = async () => {
+    try {
+      await api(`/api/links/${encodeURIComponent(l.code)}`, { method: 'DELETE' });
+      tr.classList.add('out');
+      setTimeout(() => { tr.remove(); updateCount(); }, REDUCED ? 0 : 320);
+      if (currentCode === l.code) $('stats').hidden = true;
+      toast('Link deleted', 'ok');
+    } catch (err) { toast(err.message, 'err'); renderActions(); }
+  };
+  renderActions();
+  tr.append(
+    el('td', {}, el('a', { href: l.shortUrl, target: '_blank', rel: 'noopener', textContent: `/r/${l.code}` })),
+    el('td', { className: 'dest', title: l.url, textContent: l.title ? `${l.title} — ${l.url}` : l.url }),
+    el('td', { className: 'num', textContent: l.clicks.toLocaleString() }),
+    el('td', { textContent: new Date(l.createdAt).toLocaleDateString() }),
+    actions,
+  );
+  return tr;
+}
+
+function updateCount() {
+  const n = qsa('#links tr:not(.skeleton)').length;
+  $('link-count').textContent = n ? `(${n})` : '';
+  $('empty').hidden = n > 0;
+  document.querySelector('.links thead').hidden = n === 0;
+}
+
+async function loadLinks({ skeleton: showSkeleton = false, highlight = null } = {}) {
+  if (showSkeleton) { skeleton(); $('empty').hidden = true; }
+  const { items } = await api('/api/links?limit=100');
+  $('links').replaceChildren(...items.map((l, i) => linkRow(l, i, highlight)));
+  updateCount();
+}
+
+/* ---------- Charts ---------- */
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const ACCENT = () => css('--accent') || '#2f6bff';
 const GREYS = ['#0a0a0a', '#5c5c5c', '#9a9a9a', '#c8c8c8', '#e2e2e2'];
 
 function drawChart(id, type, labels, data, extra = {}) {
   charts[id]?.destroy();
-  const accent = ACCENT();
-  const text = css('--muted') || '#6b6b6b';
+  const accent = css('--accent') || '#2f6bff';
   const line = css('--line') || '#ececec';
   Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
-  Chart.defaults.color = text;
+  Chart.defaults.color = css('--muted') || '#6b6b6b';
   const dataset = type === 'line'
-    ? { data, borderColor: accent, backgroundColor: accent + '14', fill: true, tension: 0.35, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4 }
+    ? { data, borderColor: accent, backgroundColor: `${accent}14`, fill: true, tension: 0.35, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4 }
     : type === 'bar'
       ? { data, backgroundColor: data.map((_, i) => (i === 0 ? accent : '#bdbdbd')), borderRadius: 4, barThickness: 14 }
       : { data, backgroundColor: [accent, ...GREYS], borderWidth: 0 };
@@ -159,9 +639,13 @@ function drawChart(id, type, labels, data, extra = {}) {
     type,
     data: { labels, datasets: [dataset] },
     options: {
+      animation: REDUCED ? false : { duration: 1000, easing: 'easeOutQuart', delay: (ctx) => (type === 'bar' ? ctx.dataIndex * 80 : 0) },
       maintainAspectRatio: type !== 'line',
       cutout: type === 'doughnut' ? '72%' : undefined,
-      plugins: { legend: { display: type === 'doughnut', position: 'right', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true } } },
+      plugins: {
+        legend: { display: type === 'doughnut', position: 'right', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true } },
+        tooltip: { backgroundColor: '#0a0a0a', padding: 10, cornerRadius: 8, displayColors: false },
+      },
       scales: type === 'doughnut' ? {} : {
         x: { grid: { display: false }, border: { color: line }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
         y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: line }, border: { display: false } },
@@ -172,51 +656,105 @@ function drawChart(id, type, labels, data, extra = {}) {
 }
 
 async function showStats(code) {
+  const fresh = currentCode !== code || $('stats').hidden;
   currentCode = code;
   $('stats').hidden = false;
   $('stats-code').textContent = `/r/${code}`;
-  const s = await api(`/api/links/${encodeURIComponent(code)}/stats?days=${$('stats-days').value}`);
-  $('k-total').textContent = s.link.clicks.toLocaleString();
-  $('k-window').textContent = s.totalInWindow.toLocaleString() + (s.truncated ? '+' : '');
-  $('k-unique').textContent = s.uniqueVisitors.toLocaleString();
-  $('k-bots').textContent = s.botClicks.toLocaleString();
-  drawChart('c-time', 'line', s.timeseries.map((p) => p.date.slice(5)), s.timeseries.map((p) => p.count));
-  drawChart('c-country', 'bar', s.countries.map((x) => x.key), s.countries.map((x) => x.count), { indexAxis: 'y' });
-  drawChart('c-ref', 'bar', s.referrers.map((x) => x.key), s.referrers.map((x) => x.count), { indexAxis: 'y' });
-  drawChart('c-device', 'doughnut', s.devices.map((x) => x.key), s.devices.map((x) => x.count));
-  drawChart('c-browser', 'doughnut', s.browsers.map((x) => x.key), s.browsers.map((x) => x.count));
-  $('stats').scrollIntoView({ behavior: 'smooth' });
+  if (fresh) observeReveals($('stats'), true);
+  try {
+    const s = await api(`/api/links/${encodeURIComponent(code)}/stats?days=${$('stats-days').value}`);
+    countUp($('k-total'), s.link.clicks);
+    countUp($('k-window'), s.totalInWindow, s.truncated ? '+' : '');
+    countUp($('k-unique'), s.uniqueVisitors);
+    countUp($('k-bots'), s.botClicks);
+    drawChart('c-time', 'line', s.timeseries.map((p) => p.date.slice(5)), s.timeseries.map((p) => p.count));
+    drawChart('c-country', 'bar', s.countries.map((x) => x.key), s.countries.map((x) => x.count), { indexAxis: 'y' });
+    drawChart('c-ref', 'bar', s.referrers.map((x) => x.key), s.referrers.map((x) => x.count), { indexAxis: 'y' });
+    drawChart('c-device', 'doughnut', s.devices.map((x) => x.key), s.devices.map((x) => x.count));
+    drawChart('c-browser', 'doughnut', s.browsers.map((x) => x.key), s.browsers.map((x) => x.count));
+    if (fresh) $('stats').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+  } catch (err) { toast(err.message, 'err'); }
 }
 
 async function onCreate(e) {
   e.preventDefault();
-  setMsg('Creating…');
-  try {
-    const body = { url: $('url').value.trim() };
-    if ($('alias').value.trim()) body.alias = $('alias').value.trim();
-    if ($('title').value.trim()) body.title = $('title').value.trim();
-    if ($('expires').value) body.expiresAt = new Date(`${$('expires').value}T23:59:59`).toISOString();
-    const link = await api('/api/links', { method: 'POST', body: JSON.stringify(body) });
-    setMsg(`Created ${link.shortUrl}`, 'ok');
-    $('create-form').reset();
-    loadLinks();
-  } catch (err) {
-    setMsg(err.message, 'err');
-  }
+  const form = e.currentTarget;
+  const urlField = $('url').closest('.url-field');
+  const raw = $('url').value.trim();
+  if (!raw) { urlField.classList.add('invalid'); setMsg('Paste a link to shorten.', 'err'); $('url').focus(); return; }
+  urlField.classList.remove('invalid');
+  setMsg('');
+  await withLoading(form.querySelector('[type=submit]'), async () => {
+    try {
+      const body = { url: /^https?:\/\//i.test(raw) ? raw : `https://${raw}` };
+      if ($('alias').value.trim()) body.alias = $('alias').value.trim();
+      if ($('title').value.trim()) body.title = $('title').value.trim();
+      if ($('expires').value) body.expiresAt = new Date(`${$('expires').value}T23:59:59`).toISOString();
+      const link = await api('/api/links', { method: 'POST', body: JSON.stringify(body) });
+      form.reset();
+      const result = $('result');
+      $('result-link').textContent = link.shortUrl.replace(/^https:\/\//, '');
+      $('result-link').href = link.shortUrl;
+      $('result-copy').onclick = () => copyLink(link.shortUrl, $('result-copy'));
+      result.hidden = true;
+      void result.offsetWidth; // re-trigger the entrance animation
+      result.hidden = false;
+      toast('Short link created', 'ok');
+      await loadLinks({ highlight: link.code });
+    } catch (err) {
+      urlField.classList.add('invalid');
+      setMsg(err.message, 'err');
+    }
+  });
 }
 
-async function init() {
-  $('login-btn').onclick = login;
+/* =====================================================================
+ * Landing page: typing demo + sticky nav
+ * ===================================================================== */
+let typingTimer = null;
+function startTyping() {
+  const target = $('typed');
+  const words = ['spring-sale', 'k8Xa2Pq', 'aws-docs', 'cv-2026'];
+  if (REDUCED) { target.textContent = words[0]; return; }
+  let w = 0; let i = 0; let deleting = false;
+  stopTyping();
+  const tick = () => {
+    const word = words[w];
+    i += deleting ? -1 : 1;
+    target.textContent = word.slice(0, i);
+    let delay = deleting ? 45 : 95;
+    if (!deleting && i === word.length) { deleting = true; delay = 1600; }
+    if (deleting && i === 0) { deleting = false; w = (w + 1) % words.length; delay = 400; }
+    typingTimer = setTimeout(tick, delay);
+  };
+  typingTimer = setTimeout(tick, 1200);
+}
+function stopTyping() { clearTimeout(typingTimer); }
+
+/* =====================================================================
+ * Boot
+ * ===================================================================== */
+function init() {
+  $('login-btn').onclick = () => openAuth('signin');
+  $('signup-btn').onclick = () => openAuth('signup');
   $('logout-btn').onclick = logout;
-  $('create-form').onsubmit = onCreate;
-  $('refresh').onclick = () => { loadLinks(); if (currentCode) showStats(currentCode); };
+  $('logo').addEventListener('click', (e) => { e.preventDefault(); history.pushState(null, '', '/'); route(); });
+  for (const b of qsa('[data-auth]')) b.addEventListener('click', () => openAuth(b.dataset.auth));
+  $('create-form').addEventListener('submit', onCreate);
+  $('url').addEventListener('input', () => $('url').closest('.url-field').classList.remove('invalid'));
+  $('refresh').onclick = async () => {
+    $('refresh').classList.add('spinning');
+    try { await loadLinks(); if (currentCode && !$('stats').hidden) await showStats(currentCode); } catch (err) { toast(err.message, 'err'); }
+    setTimeout(() => $('refresh').classList.remove('spinning'), 400);
+  };
   $('stats-days').onchange = () => currentCode && showStats(currentCode);
-  try { await handleCallback(); } catch (err) { console.error(err); }
-  if (await accessToken().catch(() => null)) {
-    showSignedIn();
-    loadLinks().catch((err) => setMsg(err.message, 'err'));
-  } else {
-    showSignedOut();
-  }
+  wireAuth();
+  observeReveals();
+  const nav = $('nav');
+  window.addEventListener('scroll', () => nav.classList.toggle('scrolled', window.scrollY > 8), { passive: true });
+  window.addEventListener('hashchange', route);
+  window.addEventListener('popstate', route);
+  document.body.classList.remove('is-loading');
+  route();
 }
 init();
